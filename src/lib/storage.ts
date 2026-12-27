@@ -1,0 +1,173 @@
+import { z } from "zod";
+import { createInitialWorkspace } from "@/lib/starter-story";
+import type { StoryWorkspaceData } from "@/types/story";
+
+const STORAGE_KEY = "story-time:workspace:v1";
+
+const relationshipSchema = z.object({
+  id: z.string(),
+  targetCharacterId: z.string(),
+  label: z.string(),
+  dynamic: z.string(),
+});
+
+const characterSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  role: z.enum(["protagonist", "antagonist", "deuteragonist", "mentor", "foil", "supporting"]),
+  color: z.string(),
+  archetype: z.string(),
+  traits: z.array(z.string()),
+  temperament: z.string(),
+  coreDesire: z.string(),
+  deepFear: z.string(),
+  moralCompass: z.string(),
+  underPressure: z.string(),
+  linesNeverCrossed: z.string(),
+  voiceNotes: z.string(),
+  sampleQuote: z.string(),
+  arcStart: z.string(),
+  arcMidpoint: z.string(),
+  arcEnd: z.string(),
+  relationships: z.array(relationshipSchema),
+  notes: z.string(),
+  updatedAt: z.string(),
+});
+
+const nodeCharacterBeatSchema = z.object({
+  characterId: z.string(),
+  stateEntering: z.string(),
+  arcShift: z.string(),
+  reactionCheckNote: z.string(),
+});
+
+const plotNodeSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  beatType: z.enum([
+    "inciting",
+    "rising",
+    "midpoint",
+    "twist",
+    "climax",
+    "subplot",
+    "resolution",
+    "scene",
+  ]),
+  act: z.string(),
+  status: z.enum(["idea", "outlined", "drafting", "solid"]),
+  summary: z.string(),
+  content: z.string(),
+  position: z.object({ x: z.number(), y: z.number() }),
+  characterIds: z.array(z.string()),
+  characterBeats: z.record(z.string(), nodeCharacterBeatSchema),
+  updatedAt: z.string(),
+});
+
+const plotEdgeSchema = z.object({
+  id: z.string(),
+  source: z.string(),
+  target: z.string(),
+  kind: z.enum(["sequence", "cause", "branch", "subplot"]),
+  label: z.string(),
+});
+
+const sparkSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  body: z.string(),
+  category: z.enum(["plot", "scene", "dialogue", "character", "world", "twist"]),
+  characterIds: z.array(z.string()),
+  promotedNodeId: z.string().nullable(),
+  createdAt: z.string(),
+});
+
+const checkRecordSchema = z.object({
+  id: z.string(),
+  characterId: z.string(),
+  nodeId: z.string().nullable(),
+  scenario: z.string(),
+  verdict: z.enum(["aligned", "tension", "out_of_character"]),
+  mode: z.enum(["structured", "ai"]),
+  summary: z.string(),
+  supportingTraits: z.array(z.string()),
+  frictionPoints: z.array(z.string()),
+  likelyResponse: z.string(),
+  sampleDialogue: z.string(),
+  createdAt: z.string(),
+});
+
+const storyProjectSchema = z.object({
+  id: z.string(),
+  title: z.string(),
+  logline: z.string(),
+  genre: z.string(),
+  characters: z.array(characterSchema),
+  nodes: z.array(plotNodeSchema),
+  edges: z.array(plotEdgeSchema),
+  sparks: z.array(sparkSchema),
+  checks: z.array(checkRecordSchema),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+});
+
+export const workspaceSchema = z.object({
+  schemaVersion: z.literal(1),
+  activeStoryId: z.string(),
+  stories: z.array(storyProjectSchema).min(1),
+});
+
+export function loadWorkspace(): StoryWorkspaceData {
+  if (typeof window === "undefined") {
+    return createInitialWorkspace();
+  }
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) {
+      const initial = createInitialWorkspace();
+      saveWorkspace(initial);
+      return initial;
+    }
+    const parsed: unknown = JSON.parse(raw);
+    const validated = workspaceSchema.safeParse(parsed);
+    if (!validated.success) {
+      const fallback = createInitialWorkspace();
+      return fallback;
+    }
+    const data = validated.data;
+    const activeExists = data.stories.some((s) => s.id === data.activeStoryId);
+    if (!activeExists && data.stories[0]) {
+      return { ...data, activeStoryId: data.stories[0].id };
+    }
+    return data;
+  } catch {
+    return createInitialWorkspace();
+  }
+}
+
+export function saveWorkspace(data: StoryWorkspaceData): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+  } catch {
+    // Ignore storage quota errors in restricted browsing contexts.
+  }
+}
+
+export function parseImportedWorkspace(
+  rawJson: string,
+): { ok: true; data: StoryWorkspaceData } | { ok: false; error: string } {
+  try {
+    const parsed: unknown = JSON.parse(rawJson);
+    const validated = workspaceSchema.safeParse(parsed);
+    if (!validated.success) {
+      return {
+        ok: false,
+        error: "File does not match Story Time workspace schema (v1).",
+      };
+    }
+    return { ok: true, data: validated.data };
+  } catch {
+    return { ok: false, error: "Could not parse JSON file." };
+  }
+}

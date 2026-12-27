@@ -1,0 +1,96 @@
+@import "tailwindcss";
+@import "@xyflow/react/dist/style.css";
+
+@theme inline {
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-serif: "Iowan Old Style", "Palatino Linotype", Georgia, Cambria, ui-serif, serif;
+  --font-mono: "Cascadia Code", "JetBrains Mono", Consolas, ui-monospace, SFMono-Regular, monospace;
+}
+
+:root {
+  color-scheme: dark;
+  --bg-canvas: #090b10;
+  --bg-panel: #0f131c;
+  --bg-elevated: #151b28;
+  --border-subtle: #222a3c;
+  --text-primary: #f1f5f9;
+  --text-muted: #94a3b8;
+}
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+}
+
+/* Refined dark scrollbars strictly for internal scrollable panes */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #2a344a transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background-color: #2a344a;
+  border-radius: 9999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background-color: #3b4967;
+}
+
+/* React Flow Dark Writer's Room Overrides */
+.react-flow {
+  background-color: #090b10;
+}
+
+.react-flow__controls {
+  background-color: #111622;
+  border: 1px solid #242d40;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+}
+
+.react-flow__controls-button {
+  background-color: #111622;
+  border-bottom: 1px solid #1f2738;
+  color: #cbd5e1;
+  fill: #cbd5e1;
+}
+
+.react-flow__controls-button:hover {
+  background-color: #1b2234;
+  color: #f8fafc;
+}
+
+.react-flow__minimap {
+  background-color: #0e121b !important;
+  border: 1px solid #242d40;
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.react-flow__edge-textbg {
+  fill: #0f1420;
+}
+
+.react-flow__edge-text {
+  fill: #cbd5e1;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.react-flow__attribution {
+  display: none;
+}
