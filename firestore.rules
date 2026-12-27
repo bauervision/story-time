@@ -1,0 +1,19 @@
+rules_version = '2';
+
+// Story Time Firestore Security Rules (isolated namespace: storyTimeUsers/{userId}/...)
+// IMPORTANT: prototypes-19dff is a shared Firebase project.
+// Use this file for local emulator testing. For live deployment to prototypes-19dff,
+// MERGE the `storyTimeUsers` match block below into the project's existing shared rules
+// rather than overwriting rules used by other apps.
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /storyTimeUsers/{userId}/{document=**} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+
+    // Default deny for all other paths in local emulator testing
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

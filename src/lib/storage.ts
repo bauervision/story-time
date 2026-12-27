@@ -97,7 +97,7 @@ const checkRecordSchema = z.object({
   createdAt: z.string(),
 });
 
-const storyProjectSchema = z.object({
+export const storyProjectSchema = z.object({
   id: z.string(),
   title: z.string(),
   logline: z.string(),

@@ -4,23 +4,41 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   BookOpen,
   ChevronDown,
+  Cloud,
+  CloudOff,
   Download,
   Feather,
   GitBranch,
   Lightbulb,
   Plus,
+  RefreshCw,
   Scale,
   Settings2,
+  Share,
+  Smartphone,
   Upload,
+  WifiOff,
 } from "lucide-react";
 import packageJson from "../../package.json";
+import { AccountModal, type CloudSyncState } from "@/components/auth/AccountModal";
 import { CharacterCheckView } from "@/components/check/CharacterCheckView";
 import { CharacterCodexView } from "@/components/codex/CharacterCodexView";
 import { PlotFlowView } from "@/components/flow/PlotFlowView";
 import { IdeaSparksView } from "@/components/sparks/IdeaSparksView";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { Modal } from "@/components/ui/Modal";
+import { usePwaStatus } from "@/hooks/usePwaStatus";
 import { CHARACTER_COLORS } from "@/lib/constants";
+import { subscribeToAuthState, type AuthUserSummary } from "@/lib/firebase/auth";
+import { isFirebaseConfigured } from "@/lib/firebase/client";
+import {
+  bootstrapUserCloudWorkspace,
+  deleteCloudStory,
+  saveCloudActiveStoryId,
+  saveCloudStory,
+  subscribeUserStories,
+  uploadWorkspaceToCloud,
+} from "@/lib/firebase/firestore-sync";
 import { countWords } from "@/lib/graph";
 import { createBlankStory, createInitialWorkspace } from "@/lib/starter-story";
 import { loadWorkspace, parseImportedWorkspace, saveWorkspace } from "@/lib/storage";
@@ -50,11 +68,21 @@ export function StoryWorkspace() {
     nodeId: string | null;
   }>({ characterId: null, nodeId: null });
 
+  // Auth & Cloud Sync state
+  const [user, setUser] = useState<AuthUserSummary | null>(null);
+  const [syncState, setSyncState] = useState<CloudSyncState>("local");
+  const [syncError, setSyncError] = useState<string | null>(null);
+
+  // PWA lifecycle state
+  const pwa = usePwaStatus();
+
   // Header popover & modals
   const [storyMenuOpen, setStoryMenuOpen] = useState(false);
   const [newStoryOpen, setNewStoryOpen] = useState(false);
   const [storySettingsOpen, setStorySettingsOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
+  const [accountModalOpen, setAccountModalOpen] = useState(false);
+  const [installModalOpen, setInstallModalOpen] = useState(false);
 
   // Modal form states
   const [draftTitle, setDraftTitle] = useState("");
@@ -63,17 +91,105 @@ export function StoryWorkspace() {
   const [importError, setImportError] = useState<string | null>(null);
 
   const menuRef = useRef<HTMLDivElement>(null);
+  const workspaceRef = useRef<StoryWorkspaceData>(workspace);
+  const cloudReadyRef = useRef(false);
+  const pendingCloudTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
+  workspaceRef.current = workspace;
+
+  // Hydrate local-first storage immediately
   useEffect(() => {
     const loaded = loadWorkspace();
     setWorkspace(loaded);
     setHydrated(true);
   }, []);
 
+  // Persist local cache on every workspace update
   useEffect(() => {
     if (!hydrated) return;
     saveWorkspace(workspace);
   }, [workspace, hydrated]);
+
+  // Subscribe to Firebase Auth state
+  useEffect(() => {
+    if (!hydrated) return;
+    return subscribeToAuthState((authUser) => {
+      setUser(authUser);
+      if (!authUser) {
+        cloudReadyRef.current = false;
+        setSyncState("local");
+        setSyncError(null);
+      }
+    });
+  }, [hydrated]);
+
+  // Bootstrap and subscribe to isolated Firestore stories when signed in
+  useEffect(() => {
+    if (!hydrated || !user) return;
+    let cancelled = false;
+    let unsubscribeStories: (() => void) | null = null;
+    const timersMap = pendingCloudTimers.current;
+
+    setSyncState("syncing");
+    setSyncError(null);
+
+    bootstrapUserCloudWorkspace(user.uid, workspaceRef.current)
+      .then((bootstrapped) => {
+        if (cancelled) return;
+        cloudReadyRef.current = true;
+        setWorkspace({
+          schemaVersion: 1,
+          activeStoryId: bootstrapped.activeStoryId,
+          stories: bootstrapped.stories,
+        });
+        setSyncState(pwa.isOnline ? "synced" : "offline");
+
+        unsubscribeStories = subscribeUserStories(
+          user.uid,
+          ({ stories, hasPendingWrites }) => {
+            if (cancelled || stories.length === 0) return;
+            setWorkspace((prev) => {
+              const nextActive = stories.some((s) => s.id === prev.activeStoryId)
+                ? prev.activeStoryId
+                : stories[0]!.id;
+              return {
+                schemaVersion: 1,
+                activeStoryId: nextActive,
+                stories,
+              };
+            });
+            setSyncState(
+              !window.navigator.onLine ? "offline" : hasPendingWrites ? "syncing" : "synced",
+            );
+            setSyncError(null);
+          },
+          (message) => {
+            if (cancelled) return;
+            setSyncError(message);
+            setSyncState("error");
+          },
+        );
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return;
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Could not connect to Firestore. Verify security rules for storyTimeUsers.";
+        setSyncError(message);
+        setSyncState("error");
+      });
+
+    return () => {
+      cancelled = true;
+      cloudReadyRef.current = false;
+      unsubscribeStories?.();
+      for (const timer of timersMap.values()) {
+        clearTimeout(timer);
+      }
+      timersMap.clear();
+    };
+  }, [hydrated, user, pwa.isOnline]);
 
   useEffect(() => {
     if (!storyMenuOpen) return;
@@ -96,19 +212,57 @@ export function StoryWorkspace() {
     [activeStory.nodes],
   );
 
-  const updateActiveStory = useCallback((updater: (story: StoryProject) => StoryProject) => {
-    const now = new Date().toISOString();
-    setWorkspace((prev) => ({
-      ...prev,
-      stories: prev.stories.map((story) =>
-        story.id === prev.activeStoryId ? { ...updater(story), updatedAt: now } : story,
-      ),
-    }));
-  }, []);
+  const scheduleCloudStorySave = useCallback(
+    (story: StoryProject) => {
+      if (!user || !cloudReadyRef.current) return;
+      const existing = pendingCloudTimers.current.get(story.id);
+      if (existing) clearTimeout(existing);
+
+      setSyncState(window.navigator.onLine ? "syncing" : "offline");
+      const uid = user.uid;
+      const timer = setTimeout(() => {
+        pendingCloudTimers.current.delete(story.id);
+        saveCloudStory(uid, story)
+          .then(() => {
+            setSyncState(window.navigator.onLine ? "synced" : "offline");
+            setSyncError(null);
+          })
+          .catch((error: unknown) => {
+            setSyncError(error instanceof Error ? error.message : "Failed to save story to cloud.");
+            setSyncState("error");
+          });
+      }, 650);
+
+      pendingCloudTimers.current.set(story.id, timer);
+    },
+    [user],
+  );
+
+  const updateActiveStory = useCallback(
+    (updater: (story: StoryProject) => StoryProject) => {
+      const now = new Date().toISOString();
+      setWorkspace((prev) => {
+        let updatedStory: StoryProject | null = null;
+        const nextStories = prev.stories.map((story) => {
+          if (story.id !== prev.activeStoryId) return story;
+          updatedStory = { ...updater(story), updatedAt: now };
+          return updatedStory;
+        });
+        if (updatedStory) {
+          scheduleCloudStorySave(updatedStory);
+        }
+        return { ...prev, stories: nextStories };
+      });
+    },
+    [scheduleCloudStorySave],
+  );
 
   // --- Story Management ---
   function handleSwitchStory(storyId: string) {
     setWorkspace((prev) => ({ ...prev, activeStoryId: storyId }));
+    if (user && cloudReadyRef.current) {
+      void saveCloudActiveStoryId(user.uid, storyId).catch(() => {});
+    }
     setSelectedNodeId(null);
     setSelectedCharacterId(null);
     setCheckTarget({ characterId: null, nodeId: null });
@@ -123,6 +277,10 @@ export function StoryWorkspace() {
       activeStoryId: story.id,
       stories: [story, ...prev.stories],
     }));
+    if (user && cloudReadyRef.current) {
+      scheduleCloudStorySave(story);
+      void saveCloudActiveStoryId(user.uid, story.id).catch(() => {});
+    }
     setDraftTitle("");
     setDraftGenre("");
     setDraftLogline("");
@@ -152,14 +310,19 @@ export function StoryWorkspace() {
 
   function handleDeleteActiveStory() {
     if (workspace.stories.length <= 1) return;
-    setWorkspace((prev) => {
-      const remaining = prev.stories.filter((s) => s.id !== prev.activeStoryId);
-      return {
-        ...prev,
-        activeStoryId: remaining[0]!.id,
-        stories: remaining,
-      };
+    const deletedId = activeStory.id;
+    const remaining = workspace.stories.filter((s) => s.id !== deletedId);
+    const nextActiveId = remaining[0]!.id;
+
+    setWorkspace({
+      schemaVersion: 1,
+      activeStoryId: nextActiveId,
+      stories: remaining,
     });
+    if (user && cloudReadyRef.current) {
+      void deleteCloudStory(user.uid, deletedId).catch(() => {});
+      void saveCloudActiveStoryId(user.uid, nextActiveId).catch(() => {});
+    }
     setStorySettingsOpen(false);
     setSelectedNodeId(null);
     setSelectedCharacterId(null);
@@ -187,9 +350,32 @@ export function StoryWorkspace() {
       return;
     }
     setWorkspace(parsed.data);
+    if (user && cloudReadyRef.current) {
+      setSyncState("syncing");
+      void uploadWorkspaceToCloud(user.uid, parsed.data)
+        .then(() => setSyncState("synced"))
+        .catch(() => setSyncState("error"));
+    }
     setSelectedNodeId(null);
     setSelectedCharacterId(null);
     setImportModalOpen(false);
+  }
+
+  async function handleForceSyncNow() {
+    if (!user) return;
+    setSyncState("syncing");
+    setSyncError(null);
+    await uploadWorkspaceToCloud(user.uid, workspaceRef.current);
+    setSyncState(window.navigator.onLine ? "synced" : "offline");
+  }
+
+  async function handleInstallAction() {
+    setStoryMenuOpen(false);
+    if (pwa.canInstallNative) {
+      await pwa.triggerInstall();
+      return;
+    }
+    setInstallModalOpen(true);
   }
 
   // --- Plot Nodes & Edges ---
@@ -520,10 +706,27 @@ export function StoryWorkspace() {
     },
   ];
 
+  const firebaseReady = isFirebaseConfigured();
+
   return (
     <div className="flex h-[100dvh] w-screen flex-col overflow-hidden bg-[#090B10] text-slate-100">
+      {/* PWA Service Worker Update Banner */}
+      {pwa.updateAvailable && (
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-indigo-500/35 bg-indigo-950/70 px-4 py-2 text-xs text-indigo-100">
+          <span>A new version of Story Time is ready.</span>
+          <button
+            type="button"
+            onClick={pwa.applyUpdate}
+            className="inline-flex items-center gap-1 rounded-lg bg-indigo-500 px-2.5 py-1 text-xs font-semibold text-white hover:bg-indigo-400 transition-colors"
+          >
+            <RefreshCw className="h-3 w-3" />
+            Refresh
+          </button>
+        </div>
+      )}
+
       {/* Top Studio Header */}
-      <header className="flex h-[52px] sm:h-[54px] shrink-0 items-center justify-between gap-2 sm:gap-4 border-b border-[#1E2638] bg-[#0C1018] px-3 sm:px-4">
+      <header className="flex h-[52px] sm:h-[54px] shrink-0 items-center justify-between gap-2 sm:gap-3 border-b border-[#1E2638] bg-[#0C1018] px-3 sm:px-4">
         {/* Left: Brand + Story Switcher */}
         <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1 md:flex-initial">
           <div className="flex items-center gap-2 shrink-0">
@@ -545,7 +748,7 @@ export function StoryWorkspace() {
             <button
               type="button"
               onClick={() => setStoryMenuOpen((prev) => !prev)}
-              className="inline-flex w-full sm:w-auto items-center justify-between sm:justify-start gap-2 rounded-xl border border-[#232D42] bg-[#121724] px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-[#364463] transition-colors sm:max-w-[240px]"
+              className="inline-flex w-full sm:w-auto items-center justify-between sm:justify-start gap-2 rounded-xl border border-[#232D42] bg-[#121724] px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-[#364463] transition-colors sm:max-w-[230px]"
             >
               <span className="truncate font-semibold">{activeStory.title}</span>
               <ChevronDown className="h-3.5 w-3.5 text-slate-400 shrink-0" />
@@ -559,7 +762,7 @@ export function StoryWorkspace() {
                   </span>
                   <span className="font-mono text-[10px] text-slate-500">v{APP_VERSION}</span>
                 </div>
-                <div className="max-h-56 overflow-y-auto space-y-1">
+                <div className="max-h-52 overflow-y-auto space-y-1">
                   {workspace.stories.map((story) => {
                     const active = story.id === activeStory.id;
                     return (
@@ -597,7 +800,7 @@ export function StoryWorkspace() {
                       setDraftLogline("");
                       setNewStoryOpen(true);
                     }}
-                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-xs font-medium text-indigo-300 hover:bg-indigo-500/15 transition-colors"
+                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-indigo-300 hover:bg-indigo-500/15 transition-colors"
                   >
                     <Plus className="h-4 w-4" />
                     New Story Project
@@ -605,11 +808,21 @@ export function StoryWorkspace() {
                   <button
                     type="button"
                     onClick={openStorySettings}
-                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-xs text-slate-300 hover:bg-[#171E2E] transition-colors"
+                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs text-slate-300 hover:bg-[#171E2E] transition-colors"
                   >
                     <Settings2 className="h-4 w-4 text-slate-400" />
-                    Story Details & Logline
+                    Story Details &amp; Logline
                   </button>
+                  {!pwa.isStandalone && (
+                    <button
+                      type="button"
+                      onClick={() => void handleInstallAction()}
+                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-sky-300 hover:bg-sky-500/15 transition-colors"
+                    >
+                      <Smartphone className="h-4 w-4" />
+                      Install App on Device (PWA)
+                    </button>
+                  )}
                   <div className="grid grid-cols-2 gap-1.5 pt-1">
                     <button
                       type="button"
@@ -668,13 +881,59 @@ export function StoryWorkspace() {
           })}
         </nav>
 
-        {/* Right: Draft Stats */}
-        <div className="flex items-center gap-2 shrink-0">
-          <div className="flex items-center gap-1.5 rounded-xl border border-[#1E2638] bg-[#111623] px-2.5 py-1 font-mono text-[11px] text-slate-400">
-            <span>{totalDraftWords.toLocaleString()}w</span>
-            <span className="hidden xl:inline text-slate-600">·</span>
-            <span className="hidden xl:inline text-emerald-400">Saved locally</span>
+        {/* Right: Offline Pill, Word Count, and Cloud Sync / Account Button */}
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          {!pwa.isOnline && (
+            <span
+              title="Offline — edits are saved locally"
+              className="inline-flex items-center gap-1 rounded-lg border border-amber-500/35 bg-amber-500/15 px-2 py-1 text-[11px] font-medium text-amber-200"
+            >
+              <WifiOff className="h-3 w-3" />
+              <span className="hidden sm:inline">Offline</span>
+            </span>
+          )}
+
+          <div className="hidden xl:flex items-center rounded-xl border border-[#1E2638] bg-[#111623] px-2.5 py-1 font-mono text-[11px] text-slate-400">
+            {totalDraftWords.toLocaleString()}w
           </div>
+
+          <button
+            type="button"
+            onClick={() => setAccountModalOpen(true)}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+              user
+                ? syncState === "error"
+                  ? "border-rose-500/40 bg-rose-500/15 text-rose-200"
+                  : "border-emerald-500/30 bg-emerald-500/10 text-emerald-200 hover:bg-emerald-500/15"
+                : "border-[#242E44] bg-[#121724] text-slate-200 hover:border-indigo-400/60"
+            }`}
+          >
+            {user ? (
+              <>
+                <span className="flex h-4 w-4 items-center justify-center rounded-full bg-indigo-500/35 text-[10px] font-bold text-indigo-100">
+                  {(user.displayName || user.email || "U").slice(0, 1).toUpperCase()}
+                </span>
+                <span className="hidden sm:inline">
+                  {syncState === "syncing"
+                    ? "Syncing..."
+                    : syncState === "offline"
+                      ? "Cached"
+                      : syncState === "error"
+                        ? "Sync Issue"
+                        : "Synced"}
+                </span>
+              </>
+            ) : (
+              <>
+                {firebaseReady ? (
+                  <Cloud className="h-3.5 w-3.5 text-sky-400" />
+                ) : (
+                  <CloudOff className="h-3.5 w-3.5 text-slate-400" />
+                )}
+                <span className="hidden sm:inline">{firebaseReady ? "Sign In" : "Local"}</span>
+              </>
+            )}
+          </button>
         </div>
       </header>
 
@@ -770,6 +1029,77 @@ export function StoryWorkspace() {
           })}
         </div>
       </nav>
+
+      {/* Account & Cloud Sync Modal */}
+      <AccountModal
+        open={accountModalOpen}
+        onClose={() => setAccountModalOpen(false)}
+        user={user}
+        syncState={syncState}
+        syncError={syncError}
+        onSyncNow={handleForceSyncNow}
+      />
+
+      {/* PWA Install Guide Modal */}
+      <Modal
+        open={installModalOpen}
+        onClose={() => setInstallModalOpen(false)}
+        title="Install Story Time on Your Device"
+        subtitle="Launch Story Time full-screen from your Home Screen with offline support."
+        size="md"
+        footer={
+          <button
+            type="button"
+            onClick={() => setInstallModalOpen(false)}
+            className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 transition-colors"
+          >
+            Got It
+          </button>
+        }
+      >
+        <div className="space-y-4 text-xs text-slate-300 leading-relaxed">
+          {pwa.isIosSafari ? (
+            <div className="rounded-xl border border-[#232D42] bg-[#0B0F18] p-4 space-y-2.5">
+              <div className="flex items-center gap-2 font-semibold text-slate-100">
+                <Share className="h-4 w-4 text-sky-400" />
+                iPhone &amp; iPad (Safari)
+              </div>
+              <ol className="list-decimal pl-5 space-y-1.5 text-slate-300">
+                <li>
+                  Tap the <strong>Share</strong> icon in Safari&apos;s toolbar.
+                </li>
+                <li>
+                  Scroll down and tap <strong>Add to Home Screen</strong>.
+                </li>
+                <li>
+                  Tap <strong>Add</strong> — Story Time opens full-screen like a native app.
+                </li>
+              </ol>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="rounded-xl border border-[#232D42] bg-[#0B0F18] p-3.5 space-y-1.5">
+                <div className="font-semibold text-slate-100">iOS (Safari)</div>
+                <p className="text-slate-400">
+                  Open Story Time in Safari, tap <strong>Share</strong>, then{" "}
+                  <strong>Add to Home Screen</strong>.
+                </p>
+              </div>
+              <div className="rounded-xl border border-[#232D42] bg-[#0B0F18] p-3.5 space-y-1.5">
+                <div className="font-semibold text-slate-100">Android / Desktop Chrome</div>
+                <p className="text-slate-400">
+                  Open the browser menu and tap <strong>Install app</strong> (or click the install
+                  icon in the address bar).
+                </p>
+              </div>
+            </div>
+          )}
+          <p className="text-[11px] text-slate-400">
+            Note: Mobile installation requires serving Story Time over HTTPS (e.g., Firebase App
+            Hosting) or localhost during local development.
+          </p>
+        </div>
+      </Modal>
 
       {/* Shared Modal: New Story */}
       <Modal
@@ -928,8 +1258,9 @@ export function StoryWorkspace() {
       >
         <div className="space-y-3">
           <p className="text-xs text-slate-400 leading-relaxed">
-            Importing replaces your current local browser workspace. Export a backup first if you
-            want to keep your current drafts.
+            Importing replaces your current workspace
+            {user ? " and uploads to your cloud library" : ""}. Export a backup first if you want to
+            keep your current drafts.
           </p>
           <input
             type="file"
