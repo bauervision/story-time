@@ -1,8 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   ArrowUpRight,
+  ChevronLeft,
   Link2,
   Plus,
   Quote,
@@ -48,6 +49,13 @@ export function CharacterCodexView({
   const [relTargetId, setRelTargetId] = useState("");
   const [relLabel, setRelLabel] = useState("");
   const [relDynamic, setRelDynamic] = useState("");
+  const [mobileShowDetail, setMobileShowDetail] = useState(Boolean(selectedCharacterId));
+
+  useEffect(() => {
+    if (selectedCharacterId) {
+      setMobileShowDetail(true);
+    }
+  }, [selectedCharacterId]);
 
   const filteredCharacters = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -128,10 +136,25 @@ export function CharacterCodexView({
     });
   }
 
+  function handleSelectFromList(id: string) {
+    onSelectCharacter(id);
+    setMobileShowDetail(true);
+  }
+
+  function handleCreateCharacter() {
+    const id = onAddCharacter();
+    onSelectCharacter(id);
+    setMobileShowDetail(true);
+  }
+
   return (
     <div className="flex h-full w-full overflow-hidden">
-      {/* Left Character Roster */}
-      <aside className="flex h-full w-[290px] shrink-0 flex-col border-r border-[#1E2638] bg-[#0D111A]">
+      {/* Left Character Roster (full-width on mobile when detail is closed; 290px split pane on lg+) */}
+      <aside
+        className={`${
+          mobileShowDetail && activeCharacter ? "hidden lg:flex" : "flex"
+        } h-full w-full lg:w-[290px] shrink-0 flex-col border-r border-[#1E2638] bg-[#0D111A]`}
+      >
         <div className="border-b border-[#1E2638] p-3.5 space-y-2.5">
           <div className="flex items-center justify-between">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
@@ -139,11 +162,8 @@ export function CharacterCodexView({
             </h2>
             <button
               type="button"
-              onClick={() => {
-                const id = onAddCharacter();
-                onSelectCharacter(id);
-              }}
-              className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-indigo-500 transition-colors"
+              onClick={handleCreateCharacter}
+              className="inline-flex items-center gap-1 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 transition-colors"
             >
               <UserPlus className="h-3.5 w-3.5" />
               New
@@ -156,14 +176,14 @@ export function CharacterCodexView({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Filter by name or trait..."
-              className="w-full rounded-lg border border-[#232D42] bg-[#121724] pl-8 pr-2.5 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+              className="w-full rounded-lg border border-[#232D42] bg-[#121724] pl-8 pr-2.5 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
             />
           </div>
         </div>
 
-        <div className="flex-1 overflow-y-auto p-2.5 space-y-1.5">
+        <div className="flex-1 overflow-y-auto p-3 lg:p-2.5 space-y-2 lg:space-y-1.5">
           {filteredCharacters.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-[#242E44] p-5 text-center text-xs text-slate-500">
+            <div className="rounded-xl border border-dashed border-[#242E44] p-6 text-center text-xs text-slate-500">
               No characters match. Craft your first character to build the Story Codex.
             </div>
           ) : (
@@ -174,7 +194,7 @@ export function CharacterCodexView({
                 <button
                   key={char.id}
                   type="button"
-                  onClick={() => onSelectCharacter(char.id)}
+                  onClick={() => handleSelectFromList(char.id)}
                   style={
                     selected
                       ? {
@@ -183,7 +203,7 @@ export function CharacterCodexView({
                         }
                       : undefined
                   }
-                  className={`w-full rounded-xl border p-3 text-left transition-colors ${
+                  className={`w-full rounded-xl border p-3.5 lg:p-3 text-left transition-colors active:scale-[0.99] ${
                     selected
                       ? "text-slate-100"
                       : "border-[#1D2537] bg-[#111623] text-slate-300 hover:border-[#2C3752] hover:bg-[#151C2D]"
@@ -199,11 +219,11 @@ export function CharacterCodexView({
                         {char.name || "Unnamed"}
                       </span>
                     </div>
-                    <span className="font-mono text-[10px] text-slate-400 shrink-0">
+                    <span className="font-mono text-[11px] lg:text-[10px] text-slate-400 shrink-0">
                       {beatCount} {beatCount === 1 ? "beat" : "beats"}
                     </span>
                   </div>
-                  <p className="mt-1 truncate text-[11px] text-slate-400">
+                  <p className="mt-1 truncate text-xs lg:text-[11px] text-slate-400">
                     {char.archetype || CHARACTER_ROLE_LABELS[char.role]}
                   </p>
                   {char.traits.length > 0 && (
@@ -231,7 +251,11 @@ export function CharacterCodexView({
       </aside>
 
       {/* Main Character Sheet Editor */}
-      <div className="flex-1 h-full overflow-y-auto bg-[#090B10]">
+      <div
+        className={`${
+          !mobileShowDetail && activeCharacter ? "hidden lg:block" : "block"
+        } flex-1 h-full overflow-y-auto bg-[#090B10]`}
+      >
         {!activeCharacter ? (
           <div className="flex h-full flex-col items-center justify-center p-8 text-center">
             <div className="max-w-md space-y-3">
@@ -242,11 +266,8 @@ export function CharacterCodexView({
               </p>
               <button
                 type="button"
-                onClick={() => {
-                  const id = onAddCharacter();
-                  onSelectCharacter(id);
-                }}
-                className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500 transition-colors"
+                onClick={handleCreateCharacter}
+                className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-indigo-500 transition-colors"
               >
                 <UserPlus className="h-4 w-4" />
                 Create First Character
@@ -254,11 +275,31 @@ export function CharacterCodexView({
             </div>
           </div>
         ) : (
-          <div className="mx-auto max-w-6xl p-6 space-y-5">
+          <div className="mx-auto max-w-6xl p-4 sm:p-6 space-y-4 sm:space-y-5 pb-8">
+            {/* Mobile Back Bar */}
+            <div className="flex items-center justify-between lg:hidden">
+              <button
+                type="button"
+                onClick={() => setMobileShowDetail(false)}
+                className="inline-flex items-center gap-1 rounded-xl border border-[#242E44] bg-[#121724] px-3 py-2 text-xs font-semibold text-slate-200 active:bg-[#1A2236]"
+              >
+                <ChevronLeft className="h-4 w-4" />
+                All Characters
+              </button>
+              <button
+                type="button"
+                onClick={() => onLaunchCheck(activeCharacter.id)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/20 px-3 py-2 text-xs font-semibold text-indigo-200"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Test Reaction
+              </button>
+            </div>
+
             {/* Character Identity Header */}
-            <div className="rounded-2xl border border-[#222B3F] bg-[#101522] p-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-4">
-                <div className="flex items-center gap-3 flex-1 min-w-[260px]">
+            <div className="rounded-2xl border border-[#222B3F] bg-[#101522] p-4 sm:p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
+                <div className="flex items-center gap-3 flex-1 min-w-[200px]">
                   <span
                     className="h-4 w-4 rounded-full shrink-0 ring-4 ring-white/5"
                     style={{ backgroundColor: activeCharacter.color }}
@@ -292,7 +333,7 @@ export function CharacterCodexView({
                     ))}
                   </select>
 
-                  <div className="flex items-center gap-1 rounded-lg border border-[#242E44] bg-[#0B0F18] px-2 py-1.5">
+                  <div className="flex items-center gap-1.5 rounded-lg border border-[#242E44] bg-[#0B0F18] px-2.5 py-1.5">
                     {CHARACTER_COLORS.map((swatch) => (
                       <button
                         key={swatch.hex}
@@ -313,7 +354,7 @@ export function CharacterCodexView({
                   <button
                     type="button"
                     onClick={() => onLaunchCheck(activeCharacter.id)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/20 px-3 py-1.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/30 transition-colors"
+                    className="hidden lg:inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/20 px-3 py-1.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/30 transition-colors"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
                     Test Character Reaction
@@ -326,6 +367,7 @@ export function CharacterCodexView({
                       const deletedId = activeCharacter.id;
                       onDeleteCharacter(deletedId);
                       onSelectCharacter(null);
+                      setMobileShowDetail(false);
                     }}
                   />
                 </div>
@@ -338,14 +380,14 @@ export function CharacterCodexView({
                   onUpdateCharacter(activeCharacter.id, { archetype: e.target.value })
                 }
                 placeholder="One-line archetype or hook (e.g. Meticulous cartographer torn between loyalty and truth)..."
-                className="w-full rounded-xl border border-[#1E263A] bg-[#0B0F18] px-3.5 py-2 text-sm text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+                className="w-full rounded-xl border border-[#1E263A] bg-[#0B0F18] px-3.5 py-2.5 text-sm text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
               />
             </div>
 
             {/* 2-Column Core Psychology & Behavioral Rules */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
               {/* Column 1: Personality & Drives */}
-              <div className="rounded-2xl border border-[#222B3F] bg-[#101522] p-5 space-y-4">
+              <div className="rounded-2xl border border-[#222B3F] bg-[#101522] p-4 sm:p-5 space-y-4">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-indigo-300">
                   Personality & Core Drives
                 </h3>
@@ -359,7 +401,7 @@ export function CharacterCodexView({
                     {activeCharacter.traits.map((trait) => (
                       <span
                         key={trait}
-                        className="inline-flex items-center gap-1 rounded-full border border-[#2A354E] bg-[#161E30] px-2.5 py-0.5 text-xs text-slate-200"
+                        className="inline-flex items-center gap-1 rounded-full border border-[#2A354E] bg-[#161E30] px-2.5 py-1 text-xs text-slate-200"
                       >
                         {trait}
                         <button
@@ -368,7 +410,7 @@ export function CharacterCodexView({
                           aria-label={`Remove trait ${trait}`}
                           className="text-slate-500 hover:text-rose-300"
                         >
-                          <X className="h-3 w-3" />
+                          <X className="h-3.5 w-3.5" />
                         </button>
                       </span>
                     ))}
@@ -379,11 +421,11 @@ export function CharacterCodexView({
                       value={newTrait}
                       onChange={(e) => setNewTrait(e.target.value)}
                       placeholder="Add trait (e.g. Guarded, Sardonic, Loyal)..."
-                      className="flex-1 rounded-lg border border-[#242E44] bg-[#0B0F18] px-3 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+                      className="flex-1 min-w-0 rounded-lg border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
                     />
                     <button
                       type="submit"
-                      className="inline-flex items-center gap-1 rounded-lg border border-[#2A354E] bg-[#161D2F] px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-indigo-400 transition-colors"
+                      className="inline-flex items-center gap-1 rounded-lg border border-[#2A354E] bg-[#161D2F] px-3 py-2 text-xs font-medium text-slate-200 hover:border-indigo-400 transition-colors shrink-0"
                     >
                       <Plus className="h-3.5 w-3.5" />
                       Add
@@ -454,7 +496,7 @@ export function CharacterCodexView({
               </div>
 
               {/* Column 2: Behavioral Codex Guardrails & Voice */}
-              <div className="rounded-2xl border border-[#222B3F] bg-[#101522] p-5 space-y-4">
+              <div className="rounded-2xl border border-[#222B3F] bg-[#101522] p-4 sm:p-5 space-y-4">
                 <div className="flex items-center justify-between">
                   <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-amber-300">
                     <ShieldAlert className="h-3.5 w-3.5" />
@@ -527,11 +569,11 @@ export function CharacterCodexView({
             </div>
 
             {/* 3-Stage Character Arc Trajectory */}
-            <div className="rounded-2xl border border-[#222B3F] bg-[#101522] p-5 space-y-3">
+            <div className="rounded-2xl border border-[#222B3F] bg-[#101522] p-4 sm:p-5 space-y-3">
               <h3 className="text-xs font-semibold uppercase tracking-wider text-sky-300">
                 Character Arc Trajectory
               </h3>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
                 <div>
                   <label className="block text-[11px] font-medium text-slate-400 mb-1">
                     1. Starting State
@@ -578,9 +620,9 @@ export function CharacterCodexView({
             </div>
 
             {/* Bottom 2-Column: Relationships & Live Plot Appearances */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
               {/* Relationships */}
-              <div className="rounded-2xl border border-[#222B3F] bg-[#101522] p-5 space-y-3.5">
+              <div className="rounded-2xl border border-[#222B3F] bg-[#101522] p-4 sm:p-5 space-y-3.5">
                 <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
                   <Link2 className="h-3.5 w-3.5 text-indigo-400" />
                   Relationships ({activeCharacter.relationships.length})
@@ -596,7 +638,7 @@ export function CharacterCodexView({
                           className="flex items-start justify-between gap-2 rounded-xl border border-[#1E263A] bg-[#0B0F18] p-3"
                         >
                           <div className="space-y-0.5 min-w-0">
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
                               <span
                                 className="h-2 w-2 rounded-full shrink-0"
                                 style={{ backgroundColor: target?.color ?? "#94A3B8" }}
@@ -616,7 +658,7 @@ export function CharacterCodexView({
                             type="button"
                             onClick={() => removeRelationship(rel.id)}
                             aria-label="Remove relationship"
-                            className="rounded p-1 text-slate-500 hover:bg-slate-800 hover:text-rose-300"
+                            className="rounded p-1.5 text-slate-500 hover:bg-slate-800 hover:text-rose-300"
                           >
                             <X className="h-3.5 w-3.5" />
                           </button>
@@ -631,11 +673,11 @@ export function CharacterCodexView({
                     onSubmit={addRelationship}
                     className="rounded-xl border border-[#1E263A] bg-[#0C101A] p-3 space-y-2"
                   >
-                    <div className="grid grid-cols-2 gap-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                       <select
                         value={relTargetId}
                         onChange={(e) => setRelTargetId(e.target.value)}
-                        className="rounded-lg border border-[#242E44] bg-[#131926] px-2.5 py-1.5 text-xs text-slate-200 focus:border-indigo-400 focus:outline-none"
+                        className="rounded-lg border border-[#242E44] bg-[#131926] px-2.5 py-2 text-xs text-slate-200 focus:border-indigo-400 focus:outline-none"
                       >
                         <option value="">Link character...</option>
                         {otherCharacters.map((c) => (
@@ -649,7 +691,7 @@ export function CharacterCodexView({
                         value={relLabel}
                         onChange={(e) => setRelLabel(e.target.value)}
                         placeholder="Role (e.g. Rival, Mentor)"
-                        className="rounded-lg border border-[#242E44] bg-[#131926] px-2.5 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+                        className="rounded-lg border border-[#242E44] bg-[#131926] px-2.5 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
                       />
                     </div>
                     <div className="flex gap-2">
@@ -658,12 +700,12 @@ export function CharacterCodexView({
                         value={relDynamic}
                         onChange={(e) => setRelDynamic(e.target.value)}
                         placeholder="Tension or emotional dynamic..."
-                        className="flex-1 rounded-lg border border-[#242E44] bg-[#131926] px-2.5 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+                        className="flex-1 min-w-0 rounded-lg border border-[#242E44] bg-[#131926] px-2.5 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
                       />
                       <button
                         type="submit"
                         disabled={!relTargetId || !relLabel.trim()}
-                        className="rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-40 transition-colors"
+                        className="rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-40 transition-colors shrink-0"
                       >
                         Link
                       </button>
@@ -677,7 +719,7 @@ export function CharacterCodexView({
               </div>
 
               {/* Live Plot Flow Appearances */}
-              <div className="rounded-2xl border border-[#222B3F] bg-[#101522] p-5 space-y-3.5">
+              <div className="rounded-2xl border border-[#222B3F] bg-[#101522] p-4 sm:p-5 space-y-3.5">
                 <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
                   Plot Flow Thread ({characterAppearances.length}{" "}
                   {characterAppearances.length === 1 ? "scene" : "scenes"})
@@ -714,10 +756,10 @@ export function CharacterCodexView({
                             <button
                               type="button"
                               onClick={() => onJumpToNode(node.id)}
-                              className="inline-flex items-center gap-0.5 text-[11px] font-medium text-indigo-300 hover:text-indigo-200 shrink-0"
+                              className="inline-flex items-center gap-0.5 text-xs font-medium text-indigo-300 hover:text-indigo-200 shrink-0"
                             >
-                              Canvas
-                              <ArrowUpRight className="h-3 w-3" />
+                              Open
+                              <ArrowUpRight className="h-3.5 w-3.5" />
                             </button>
                           </div>
                           {beat?.arcShift ? (
@@ -736,7 +778,7 @@ export function CharacterCodexView({
             </div>
 
             {/* Freeform Writer Notes */}
-            <div className="rounded-2xl border border-[#222B3F] bg-[#101522] p-5 space-y-2">
+            <div className="rounded-2xl border border-[#222B3F] bg-[#101522] p-4 sm:p-5 space-y-2">
               <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
                 Character Tells, Backstory & Miscellaneous Notes
               </label>

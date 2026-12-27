@@ -1,10 +1,22 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Story Time — Dark Writer's Room",
   description:
     "Gather story sparks, craft living character codex profiles, map branching plot flows, and test character consistency.",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "Story Time",
+  },
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#090B10",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

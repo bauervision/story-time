@@ -41,7 +41,7 @@ export function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/75 backdrop-blur-sm p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="story-modal-title"
@@ -50,9 +50,9 @@ export function Modal({
       }}
     >
       <div
-        className={`w-full ${SIZE_CLASSES[size]} rounded-2xl border border-[#263046] bg-[#101521] shadow-2xl shadow-black/70 flex flex-col max-h-[90vh]`}
+        className={`w-full ${SIZE_CLASSES[size]} rounded-t-2xl sm:rounded-2xl border border-[#263046] bg-[#101521] shadow-2xl shadow-black/70 flex flex-col max-h-[88dvh] pb-safe`}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-[#1E2638] px-6 py-4">
+        <div className="flex items-start justify-between gap-4 border-b border-[#1E2638] px-5 sm:px-6 py-4">
           <div>
             <h2 id="story-modal-title" className="text-base font-semibold text-slate-100">
               {title}
@@ -63,16 +63,16 @@ export function Modal({
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800/80 hover:text-slate-100 transition-colors"
+            className="rounded-lg p-2 text-slate-400 hover:bg-slate-800/80 hover:text-slate-100 transition-colors"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        <div className="px-6 py-5 overflow-y-auto">{children}</div>
+        <div className="px-5 sm:px-6 py-5 overflow-y-auto">{children}</div>
 
         {footer && (
-          <div className="flex items-center justify-end gap-2.5 border-t border-[#1E2638] px-6 py-3.5 bg-[#0D111B] rounded-b-2xl">
+          <div className="flex items-center justify-end gap-2.5 border-t border-[#1E2638] px-5 sm:px-6 py-3.5 bg-[#0D111B] sm:rounded-b-2xl">
             {footer}
           </div>
         )}

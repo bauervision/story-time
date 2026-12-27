@@ -27,6 +27,7 @@ import { loadWorkspace, parseImportedWorkspace, saveWorkspace } from "@/lib/stor
 import type {
   CharacterCheckRecord,
   CharacterProfile,
+  EdgeKind,
   IdeaSpark,
   PlotEdge,
   PlotNode,
@@ -74,7 +75,6 @@ export function StoryWorkspace() {
     saveWorkspace(workspace);
   }, [workspace, hydrated]);
 
-  // Close story dropdown on outside click
   useEffect(() => {
     if (!storyMenuOpen) return;
     const onPointerDown = (event: MouseEvent) => {
@@ -260,7 +260,7 @@ export function StoryWorkspace() {
   );
 
   const handleAddEdge = useCallback(
-    (source: string, target: string) => {
+    (source: string, target: string, kind: EdgeKind = "sequence", label = "") => {
       updateActiveStory((story) => {
         const duplicate = story.edges.some((e) => e.source === source && e.target === target);
         if (duplicate) return story;
@@ -268,8 +268,8 @@ export function StoryWorkspace() {
           id: `edge-${crypto.randomUUID().slice(0, 8)}`,
           source,
           target,
-          kind: "sequence",
-          label: "",
+          kind,
+          label,
         };
         return { ...story, edges: [...story.edges, edge] };
       });
@@ -486,48 +486,78 @@ export function StoryWorkspace() {
   const navTabs: Array<{
     id: WorkspaceTab;
     label: string;
+    shortLabel: string;
     count: number;
     icon: typeof GitBranch;
   }> = [
-    { id: "flow", label: "Plot Flow", count: activeStory.nodes.length, icon: GitBranch },
-    { id: "codex", label: "Character Codex", count: activeStory.characters.length, icon: BookOpen },
-    { id: "sparks", label: "Idea Sparks", count: activeStory.sparks.length, icon: Lightbulb },
-    { id: "check", label: "Character Check", count: activeStory.checks.length, icon: Scale },
+    {
+      id: "flow",
+      label: "Plot Flow",
+      shortLabel: "Flow",
+      count: activeStory.nodes.length,
+      icon: GitBranch,
+    },
+    {
+      id: "codex",
+      label: "Character Codex",
+      shortLabel: "Codex",
+      count: activeStory.characters.length,
+      icon: BookOpen,
+    },
+    {
+      id: "sparks",
+      label: "Idea Sparks",
+      shortLabel: "Sparks",
+      count: activeStory.sparks.length,
+      icon: Lightbulb,
+    },
+    {
+      id: "check",
+      label: "Character Check",
+      shortLabel: "Check",
+      count: activeStory.checks.length,
+      icon: Scale,
+    },
   ];
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-[#090B10] text-slate-100">
+    <div className="flex h-[100dvh] w-screen flex-col overflow-hidden bg-[#090B10] text-slate-100">
       {/* Top Studio Header */}
-      <header className="flex h-[54px] shrink-0 items-center justify-between gap-4 border-b border-[#1E2638] bg-[#0C1018] px-4">
+      <header className="flex h-[52px] sm:h-[54px] shrink-0 items-center justify-between gap-2 sm:gap-4 border-b border-[#1E2638] bg-[#0C1018] px-3 sm:px-4">
         {/* Left: Brand + Story Switcher */}
-        <div className="flex items-center gap-3 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1 md:flex-initial">
           <div className="flex items-center gap-2 shrink-0">
             <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-sky-500 shadow-md shadow-indigo-950/50">
               <Feather className="h-4 w-4 text-white" />
             </div>
-            <span className="text-sm font-bold tracking-tight text-slate-100">Story Time</span>
-            <span className="rounded-md border border-[#242E44] bg-[#131926] px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
+            <span className="hidden sm:inline text-sm font-bold tracking-tight text-slate-100">
+              Story Time
+            </span>
+            <span className="hidden xl:inline rounded-md border border-[#242E44] bg-[#131926] px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
               v{APP_VERSION}
             </span>
           </div>
 
-          <div className="h-5 w-px bg-[#20283B] shrink-0" />
+          <div className="hidden sm:block h-5 w-px bg-[#20283B] shrink-0" />
 
           {/* Story Switcher Popover */}
-          <div className="relative" ref={menuRef}>
+          <div className="relative min-w-0 flex-1 sm:flex-initial" ref={menuRef}>
             <button
               type="button"
               onClick={() => setStoryMenuOpen((prev) => !prev)}
-              className="inline-flex items-center gap-2 rounded-xl border border-[#232D42] bg-[#121724] px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-[#364463] transition-colors max-w-[260px]"
+              className="inline-flex w-full sm:w-auto items-center justify-between sm:justify-start gap-2 rounded-xl border border-[#232D42] bg-[#121724] px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-[#364463] transition-colors sm:max-w-[240px]"
             >
               <span className="truncate font-semibold">{activeStory.title}</span>
               <ChevronDown className="h-3.5 w-3.5 text-slate-400 shrink-0" />
             </button>
 
             {storyMenuOpen && (
-              <div className="absolute left-0 top-full mt-2 z-40 w-80 rounded-2xl border border-[#27324A] bg-[#101522] p-2 shadow-2xl shadow-black/80">
-                <div className="px-2.5 py-1.5 text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                  Stories ({workspace.stories.length})
+              <div className="fixed sm:absolute left-3 sm:left-0 right-3 sm:right-auto top-[58px] sm:top-full sm:mt-2 z-50 sm:w-80 rounded-2xl border border-[#27324A] bg-[#101522] p-2.5 shadow-2xl shadow-black/80">
+                <div className="flex items-center justify-between px-2.5 py-1.5">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                    Stories ({workspace.stories.length})
+                  </span>
+                  <span className="font-mono text-[10px] text-slate-500">v{APP_VERSION}</span>
                 </div>
                 <div className="max-h-56 overflow-y-auto space-y-1">
                   {workspace.stories.map((story) => {
@@ -537,7 +567,7 @@ export function StoryWorkspace() {
                         key={story.id}
                         type="button"
                         onClick={() => handleSwitchStory(story.id)}
-                        className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left transition-colors ${
+                        className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left transition-colors ${
                           active
                             ? "bg-indigo-500/20 text-indigo-100 border border-indigo-400/35"
                             : "text-slate-300 hover:bg-[#171E2E]"
@@ -545,7 +575,7 @@ export function StoryWorkspace() {
                       >
                         <div className="min-w-0">
                           <div className="truncate text-xs font-semibold">{story.title}</div>
-                          <div className="truncate text-[10px] text-slate-400">
+                          <div className="truncate text-[11px] text-slate-400">
                             {story.genre || "Fiction"} · {story.nodes.length} beats ·{" "}
                             {story.characters.length} cast
                           </div>
@@ -567,27 +597,27 @@ export function StoryWorkspace() {
                       setDraftLogline("");
                       setNewStoryOpen(true);
                     }}
-                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs font-medium text-indigo-300 hover:bg-indigo-500/15 transition-colors"
+                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-xs font-medium text-indigo-300 hover:bg-indigo-500/15 transition-colors"
                   >
-                    <Plus className="h-3.5 w-3.5" />
+                    <Plus className="h-4 w-4" />
                     New Story Project
                   </button>
                   <button
                     type="button"
                     onClick={openStorySettings}
-                    className="flex w-full items-center gap-2 rounded-xl px-2.5 py-2 text-xs text-slate-300 hover:bg-[#171E2E] transition-colors"
+                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-xs text-slate-300 hover:bg-[#171E2E] transition-colors"
                   >
-                    <Settings2 className="h-3.5 w-3.5 text-slate-400" />
+                    <Settings2 className="h-4 w-4 text-slate-400" />
                     Story Details & Logline
                   </button>
-                  <div className="grid grid-cols-2 gap-1 pt-1">
+                  <div className="grid grid-cols-2 gap-1.5 pt-1">
                     <button
                       type="button"
                       onClick={handleExportWorkspace}
-                      className="flex items-center justify-center gap-1.5 rounded-xl border border-[#222B3F] bg-[#0B0F18] px-2.5 py-1.5 text-[11px] font-medium text-slate-300 hover:border-indigo-400/50 transition-colors"
+                      className="flex items-center justify-center gap-1.5 rounded-xl border border-[#222B3F] bg-[#0B0F18] px-2.5 py-2 text-xs font-medium text-slate-300 hover:border-indigo-400/50 transition-colors"
                     >
-                      <Download className="h-3 w-3" />
-                      Export JSON
+                      <Download className="h-3.5 w-3.5" />
+                      Export
                     </button>
                     <button
                       type="button"
@@ -596,10 +626,10 @@ export function StoryWorkspace() {
                         setImportError(null);
                         setImportModalOpen(true);
                       }}
-                      className="flex items-center justify-center gap-1.5 rounded-xl border border-[#222B3F] bg-[#0B0F18] px-2.5 py-1.5 text-[11px] font-medium text-slate-300 hover:border-indigo-400/50 transition-colors"
+                      className="flex items-center justify-center gap-1.5 rounded-xl border border-[#222B3F] bg-[#0B0F18] px-2.5 py-2 text-xs font-medium text-slate-300 hover:border-indigo-400/50 transition-colors"
                     >
-                      <Upload className="h-3 w-3" />
-                      Import JSON
+                      <Upload className="h-3.5 w-3.5" />
+                      Import
                     </button>
                   </div>
                 </div>
@@ -608,10 +638,10 @@ export function StoryWorkspace() {
           </div>
         </div>
 
-        {/* Center: Primary Workspace Tabs */}
+        {/* Center: Desktop Workspace Tabs */}
         <nav
           aria-label="Story workspace views"
-          className="flex items-center gap-1 rounded-xl border border-[#1E2638] bg-[#111623] p-1"
+          className="hidden md:flex items-center gap-1 rounded-xl border border-[#1E2638] bg-[#111623] p-1"
         >
           {navTabs.map((tab) => {
             const Icon = tab.icon;
@@ -621,14 +651,15 @@ export function StoryWorkspace() {
                 key={tab.id}
                 type="button"
                 onClick={() => setActiveTab(tab.id)}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition-colors ${
+                className={`inline-flex items-center gap-1.5 rounded-lg px-2.5 lg:px-3 py-1.5 text-xs font-medium transition-colors ${
                   active
                     ? "bg-indigo-500/20 text-indigo-100 border border-indigo-400/35"
                     : "border border-transparent text-slate-400 hover:text-slate-200"
                 }`}
               >
                 <Icon className="h-3.5 w-3.5" />
-                <span>{tab.label}</span>
+                <span className="hidden lg:inline">{tab.label}</span>
+                <span className="lg:hidden">{tab.shortLabel}</span>
                 <span className="rounded bg-[#0A0E17] px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
                   {tab.count}
                 </span>
@@ -638,11 +669,11 @@ export function StoryWorkspace() {
         </nav>
 
         {/* Right: Draft Stats */}
-        <div className="hidden lg:flex items-center gap-3 shrink-0">
-          <div className="flex items-center gap-2 rounded-xl border border-[#1E2638] bg-[#111623] px-3 py-1.5 font-mono text-[11px] text-slate-400">
-            <span>{totalDraftWords.toLocaleString()} words</span>
-            <span className="text-slate-600">·</span>
-            <span className="text-emerald-400">Saved locally</span>
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 rounded-xl border border-[#1E2638] bg-[#111623] px-2.5 py-1 font-mono text-[11px] text-slate-400">
+            <span>{totalDraftWords.toLocaleString()}w</span>
+            <span className="hidden xl:inline text-slate-600">·</span>
+            <span className="hidden xl:inline text-emerald-400">Saved locally</span>
           </div>
         </div>
       </header>
@@ -705,6 +736,41 @@ export function StoryWorkspace() {
         )}
       </main>
 
+      {/* Mobile Bottom Tab Bar */}
+      <nav
+        aria-label="Mobile workspace navigation"
+        className="md:hidden shrink-0 border-t border-[#1E2638] bg-[#0C1018]/95 backdrop-blur pb-safe"
+      >
+        <div className="grid grid-cols-4 px-1.5 py-1.5 gap-1">
+          {navTabs.map((tab) => {
+            const Icon = tab.icon;
+            const active = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveTab(tab.id)}
+                className={`relative flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 min-h-[48px] transition-colors ${
+                  active
+                    ? "bg-indigo-500/20 text-indigo-200 border border-indigo-400/30"
+                    : "text-slate-400 active:bg-[#141A29]"
+                }`}
+              >
+                <div className="relative">
+                  <Icon className="h-4 w-4" />
+                  {tab.count > 0 && (
+                    <span className="absolute -right-3 -top-1.5 rounded-full bg-[#192136] border border-[#2B3754] px-1 font-mono text-[9px] leading-tight text-slate-300">
+                      {tab.count}
+                    </span>
+                  )}
+                </div>
+                <span className="text-[11px] font-medium leading-none">{tab.shortLabel}</span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
       {/* Shared Modal: New Story */}
       <Modal
         open={newStoryOpen}
@@ -717,14 +783,14 @@ export function StoryWorkspace() {
             <button
               type="button"
               onClick={() => setNewStoryOpen(false)}
-              className="rounded-lg px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800 transition-colors"
+              className="rounded-lg px-3.5 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800 transition-colors"
             >
               Cancel
             </button>
             <button
               type="submit"
               form="new-story-form"
-              className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 transition-colors"
+              className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 transition-colors"
             >
               Create Story
             </button>
@@ -778,9 +844,9 @@ export function StoryWorkspace() {
         subtitle="Update your story title, genre, and premise."
         size="md"
         footer={
-          <div className="flex w-full items-center justify-between">
+          <div className="flex w-full items-center justify-between gap-2">
             <InlineConfirm
-              label="Delete Story"
+              label="Delete"
               confirmLabel="Confirm Delete"
               disabled={workspace.stories.length <= 1}
               title={
@@ -794,14 +860,14 @@ export function StoryWorkspace() {
               <button
                 type="button"
                 onClick={() => setStorySettingsOpen(false)}
-                className="rounded-lg px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800 transition-colors"
+                className="rounded-lg px-3.5 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800 transition-colors"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 form="story-settings-form"
-                className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 transition-colors"
+                className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-semibold text-white hover:bg-indigo-500 transition-colors"
               >
                 Save Changes
               </button>
@@ -854,7 +920,7 @@ export function StoryWorkspace() {
           <button
             type="button"
             onClick={() => setImportModalOpen(false)}
-            className="rounded-lg px-3 py-1.5 text-xs font-medium text-slate-300 hover:bg-slate-800 transition-colors"
+            className="rounded-lg px-3.5 py-2 text-xs font-medium text-slate-300 hover:bg-slate-800 transition-colors"
           >
             Close
           </button>

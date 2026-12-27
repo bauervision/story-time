@@ -6,6 +6,8 @@ import {
   ArrowUpRight,
   BookOpen,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Loader2,
   Quote,
   Scale,
@@ -58,6 +60,7 @@ export function CharacterCheckView({
   );
   const [nodeId, setNodeId] = useState<string>(initialNodeId ?? "");
   const [scenario, setScenario] = useState("");
+  const [mobileCodexOpen, setMobileCodexOpen] = useState(false);
 
   // Structured manual verdict state
   const [manualVerdict, setManualVerdict] = useState<CheckVerdict>("tension");
@@ -75,7 +78,6 @@ export function CharacterCheckView({
   const [aiResult, setAiResult] = useState<AiCritiqueResult | null>(null);
   const [savedNotice, setSavedNotice] = useState(false);
 
-  // Sync incoming deep-link props when jumping from a node or character sheet
   useEffect(() => {
     if (initialCharacterId) setCharacterId(initialCharacterId);
   }, [initialCharacterId]);
@@ -84,7 +86,6 @@ export function CharacterCheckView({
     if (initialNodeId !== null) setNodeId(initialNodeId);
   }, [initialNodeId]);
 
-  // Probe server capability without exposing any secrets
   useEffect(() => {
     let cancelled = false;
     fetch("/api/character-check")
@@ -257,11 +258,11 @@ export function CharacterCheckView({
   }
 
   return (
-    <div className="flex h-full w-full overflow-hidden bg-[#090B10]">
+    <div className="flex h-full w-full flex-col lg:flex-row overflow-y-auto lg:overflow-hidden bg-[#090B10]">
       {/* Left Column: Scenario Builder & Check Controls */}
-      <div className="flex h-full w-[480px] shrink-0 flex-col border-r border-[#1E2638] bg-[#0D111A] overflow-y-auto p-5 space-y-5">
+      <div className="flex w-full lg:h-full lg:w-[460px] shrink-0 flex-col border-b lg:border-b-0 lg:border-r border-[#1E2638] bg-[#0D111A] lg:overflow-y-auto p-4 sm:p-5 space-y-4 sm:space-y-5">
         <div>
-          <div className="flex items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="inline-flex items-center gap-2 text-sm font-semibold text-slate-100">
               <Scale className="h-4 w-4 text-indigo-400" />
               Would They Respond Like This?
@@ -323,6 +324,47 @@ export function CharacterCheckView({
           </div>
         </div>
 
+        {/* Mobile Quick Peek of Character Guardrails right above the scenario input */}
+        {selectedCharacter && (
+          <div className="lg:hidden rounded-xl border border-[#222B3F] bg-[#111623]">
+            <button
+              type="button"
+              onClick={() => setMobileCodexOpen((prev) => !prev)}
+              className="flex w-full items-center justify-between px-3.5 py-2.5 text-xs font-semibold text-slate-200"
+            >
+              <span className="inline-flex items-center gap-2">
+                <BookOpen className="h-3.5 w-3.5 text-indigo-400" />
+                Quick Peek: {selectedCharacter.name}&apos;s Guardrails
+              </span>
+              {mobileCodexOpen ? (
+                <ChevronUp className="h-4 w-4 text-slate-400" />
+              ) : (
+                <ChevronDown className="h-4 w-4 text-slate-400" />
+              )}
+            </button>
+            {mobileCodexOpen && (
+              <div className="border-t border-[#1E2638] px-3.5 py-3 space-y-1.5 text-xs text-slate-300">
+                <p>
+                  <span className="text-slate-400">Traits: </span>
+                  {selectedCharacter.traits.join(" · ") || "None"}
+                </p>
+                {selectedCharacter.underPressure && (
+                  <p>
+                    <span className="text-amber-300/90">Under pressure: </span>
+                    {selectedCharacter.underPressure}
+                  </p>
+                )}
+                {selectedCharacter.linesNeverCrossed && (
+                  <p className="text-rose-200/90">
+                    <span className="text-rose-400">Won&apos;t cross: </span>
+                    {selectedCharacter.linesNeverCrossed}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Step 2: Optional Plot Node Context */}
         <div className="space-y-1.5">
           <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
@@ -373,7 +415,7 @@ export function CharacterCheckView({
                 key={sample}
                 type="button"
                 onClick={() => setScenario(sample)}
-                className="rounded-lg border border-[#222B3F] bg-[#121724] px-2 py-1 text-[10px] text-slate-400 hover:border-indigo-400/50 hover:text-slate-200 transition-colors"
+                className="rounded-lg border border-[#222B3F] bg-[#121724] px-2.5 py-1 text-[11px] text-slate-400 hover:border-indigo-400/50 hover:text-slate-200 transition-colors text-left"
               >
                 {sample}
               </button>
@@ -392,7 +434,7 @@ export function CharacterCheckView({
               type="button"
               disabled={!scenario.trim() || aiLoading || !selectedCharacter}
               onClick={() => void runAiCritique()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-45 transition-colors"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-45 transition-colors"
             >
               {aiLoading ? (
                 <>
@@ -445,7 +487,7 @@ export function CharacterCheckView({
                   key={v}
                   type="button"
                   onClick={() => setManualVerdict(v)}
-                  className={`rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition-colors ${
+                  className={`rounded-lg border px-2 py-2 text-[11px] font-semibold transition-colors ${
                     active
                       ? meta.badgeClass
                       : "border-[#242E44] bg-[#0B0F18] text-slate-400 hover:text-slate-200"
@@ -468,23 +510,21 @@ export function CharacterCheckView({
             value={manualLikelyResponse}
             onChange={(e) => setManualLikelyResponse(e.target.value)}
             placeholder="Alternative beat or tell they'd show instead (optional)..."
-            className="w-full rounded-lg border border-[#242E44] bg-[#0B0F18] px-3 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+            className="w-full rounded-lg border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
           />
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2">
             {savedNotice ? (
               <span className="inline-flex items-center gap-1 text-xs text-emerald-300">
                 <CheckCircle2 className="h-3.5 w-3.5" />
                 Saved to Check Log
               </span>
             ) : (
-              <span className="text-[11px] text-slate-500">
-                Links automatically to selected node
-              </span>
+              <span className="text-[11px] text-slate-500">Links automatically to node</span>
             )}
             <button
               type="submit"
               disabled={!scenario.trim() || !selectedCharacter}
-              className="rounded-lg border border-[#2B3752] bg-[#192136] px-3 py-1.5 text-xs font-semibold text-slate-100 hover:border-indigo-400 disabled:opacity-40 transition-colors"
+              className="rounded-lg border border-[#2B3752] bg-[#192136] px-3.5 py-2 text-xs font-semibold text-slate-100 hover:border-indigo-400 disabled:opacity-40 transition-colors shrink-0"
             >
               Log Verdict
             </button>
@@ -493,108 +533,12 @@ export function CharacterCheckView({
       </div>
 
       {/* Right Column: Live Codex Lens + AI Output + Saved Check History */}
-      <div className="flex-1 h-full overflow-y-auto p-6 space-y-5">
-        {/* Live Codex Lens */}
-        {selectedCharacter && (
-          <div className="rounded-2xl border border-[#232D42] bg-[#101522] p-5 space-y-4">
-            <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2.5">
-                <span
-                  className="h-3 w-3 rounded-full"
-                  style={{ backgroundColor: selectedCharacter.color }}
-                />
-                <h3 className="text-sm font-semibold text-slate-100">
-                  {selectedCharacter.name} — Live Codex Lens
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => onJumpToCharacter(selectedCharacter.id)}
-                className="inline-flex items-center gap-1 text-xs font-medium text-indigo-300 hover:text-indigo-200"
-              >
-                <BookOpen className="h-3.5 w-3.5" />
-                Edit in Codex
-              </button>
-            </div>
-
-            <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 text-xs">
-              <div className="rounded-xl border border-[#1E263A] bg-[#0B0F18] p-3.5 space-y-2">
-                <p className="text-slate-300">
-                  <span className="font-semibold text-slate-400">Traits: </span>
-                  {selectedCharacter.traits.join(" · ") || "None listed"}
-                </p>
-                <p className="text-slate-300">
-                  <span className="font-semibold text-emerald-300/90">Desire: </span>
-                  {selectedCharacter.coreDesire || "Unspecified"}
-                </p>
-                <p className="text-slate-300">
-                  <span className="font-semibold text-rose-300/90">Deep Fear: </span>
-                  {selectedCharacter.deepFear || "Unspecified"}
-                </p>
-                <p className="text-slate-300">
-                  <span className="font-semibold text-slate-400">Moral Compass: </span>
-                  {selectedCharacter.moralCompass || "Unspecified"}
-                </p>
-              </div>
-
-              <div className="rounded-xl border border-[#1E263A] bg-[#0B0F18] p-3.5 space-y-2">
-                <p className="text-slate-300">
-                  <span className="font-semibold text-amber-300/90">Under Pressure: </span>
-                  {selectedCharacter.underPressure || "Unspecified"}
-                </p>
-                <p className="text-rose-200/90">
-                  <span className="font-semibold text-rose-400">Won&apos;t Cross: </span>
-                  {selectedCharacter.linesNeverCrossed || "Unspecified"}
-                </p>
-                <p className="text-slate-300">
-                  <span className="font-semibold text-slate-400">Voice: </span>
-                  {selectedCharacter.voiceNotes || "Unspecified"}
-                </p>
-                {selectedCharacter.sampleQuote && (
-                  <p className="font-serif italic text-slate-200 border-l-2 border-indigo-400/50 pl-2.5">
-                    &ldquo;{selectedCharacter.sampleQuote}&rdquo;
-                  </p>
-                )}
-              </div>
-            </div>
-
-            {selectedNode && (
-              <div className="rounded-xl border border-indigo-500/25 bg-indigo-500/8 p-3.5 space-y-1.5 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="font-semibold text-indigo-200">
-                    Scene Context: {selectedNode.title}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => onJumpToNode(selectedNode.id)}
-                    className="inline-flex items-center gap-0.5 text-[11px] text-indigo-300 hover:text-indigo-200"
-                  >
-                    Open Node
-                    <ArrowUpRight className="h-3 w-3" />
-                  </button>
-                </div>
-                {currentBeat?.stateEntering && (
-                  <p className="text-slate-300">
-                    <span className="text-slate-400">Entering state: </span>
-                    {currentBeat.stateEntering}
-                  </p>
-                )}
-                {upstreamNodes.length > 0 && (
-                  <p className="text-slate-400">
-                    <span className="text-slate-500">Upstream path: </span>
-                    {upstreamNodes.map((u) => u.title).join(" -> ")}
-                  </p>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* AI Critique Output Card */}
+      <div className="w-full lg:flex-1 lg:h-full lg:overflow-y-auto p-4 sm:p-6 space-y-5">
+        {/* AI Critique Output Card (shown first when active so mobile users see it immediately) */}
         {aiResult && (
-          <div className="rounded-2xl border border-indigo-400/40 bg-[#121829] p-5 space-y-4 shadow-xl shadow-indigo-950/20">
+          <div className="rounded-2xl border border-indigo-400/40 bg-[#121829] p-4 sm:p-5 space-y-4 shadow-xl shadow-indigo-950/20">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <Sparkles className="h-4 w-4 text-indigo-300" />
                 <h3 className="text-sm font-semibold text-white">Gemini Codex Verdict</h3>
                 <span
@@ -650,6 +594,102 @@ export function CharacterCheckView({
           </div>
         )}
 
+        {/* Live Codex Lens */}
+        {selectedCharacter && (
+          <div className="rounded-2xl border border-[#232D42] bg-[#101522] p-4 sm:p-5 space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <span
+                  className="h-3 w-3 rounded-full shrink-0"
+                  style={{ backgroundColor: selectedCharacter.color }}
+                />
+                <h3 className="truncate text-sm font-semibold text-slate-100">
+                  {selectedCharacter.name} — Live Codex Lens
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => onJumpToCharacter(selectedCharacter.id)}
+                className="inline-flex items-center gap-1 text-xs font-medium text-indigo-300 hover:text-indigo-200 shrink-0"
+              >
+                <BookOpen className="h-3.5 w-3.5" />
+                Edit
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 xl:grid-cols-2 gap-3 text-xs">
+              <div className="rounded-xl border border-[#1E263A] bg-[#0B0F18] p-3.5 space-y-2">
+                <p className="text-slate-300">
+                  <span className="font-semibold text-slate-400">Traits: </span>
+                  {selectedCharacter.traits.join(" · ") || "None listed"}
+                </p>
+                <p className="text-slate-300">
+                  <span className="font-semibold text-emerald-300/90">Desire: </span>
+                  {selectedCharacter.coreDesire || "Unspecified"}
+                </p>
+                <p className="text-slate-300">
+                  <span className="font-semibold text-rose-300/90">Deep Fear: </span>
+                  {selectedCharacter.deepFear || "Unspecified"}
+                </p>
+                <p className="text-slate-300">
+                  <span className="font-semibold text-slate-400">Moral Compass: </span>
+                  {selectedCharacter.moralCompass || "Unspecified"}
+                </p>
+              </div>
+
+              <div className="rounded-xl border border-[#1E263A] bg-[#0B0F18] p-3.5 space-y-2">
+                <p className="text-slate-300">
+                  <span className="font-semibold text-amber-300/90">Under Pressure: </span>
+                  {selectedCharacter.underPressure || "Unspecified"}
+                </p>
+                <p className="text-rose-200/90">
+                  <span className="font-semibold text-rose-400">Won&apos;t Cross: </span>
+                  {selectedCharacter.linesNeverCrossed || "Unspecified"}
+                </p>
+                <p className="text-slate-300">
+                  <span className="font-semibold text-slate-400">Voice: </span>
+                  {selectedCharacter.voiceNotes || "Unspecified"}
+                </p>
+                {selectedCharacter.sampleQuote && (
+                  <p className="font-serif italic text-slate-200 border-l-2 border-indigo-400/50 pl-2.5">
+                    &ldquo;{selectedCharacter.sampleQuote}&rdquo;
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {selectedNode && (
+              <div className="rounded-xl border border-indigo-500/25 bg-indigo-500/8 p-3.5 space-y-1.5 text-xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-semibold text-indigo-200 truncate">
+                    Scene Context: {selectedNode.title}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onJumpToNode(selectedNode.id)}
+                    className="inline-flex items-center gap-0.5 text-[11px] text-indigo-300 hover:text-indigo-200 shrink-0"
+                  >
+                    Open
+                    <ArrowUpRight className="h-3 w-3" />
+                  </button>
+                </div>
+                {currentBeat?.stateEntering && (
+                  <p className="text-slate-300">
+                    <span className="text-slate-400">Entering state: </span>
+                    {currentBeat.stateEntering}
+                  </p>
+                )}
+                {upstreamNodes.length > 0 && (
+                  <p className="text-slate-400">
+                    <span className="text-slate-500">Upstream path: </span>
+                    {upstreamNodes.map((u) => u.title).join(" -> ")}
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Saved Check History */}
         <div className="space-y-3">
           <div className="flex items-center justify-between">
@@ -660,7 +700,7 @@ export function CharacterCheckView({
 
           {story.checks.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-[#242E44] p-8 text-center text-xs text-slate-500">
-              No saved character checks yet. Test a reaction on the left and log your verdict.
+              No saved character checks yet. Test a reaction above and log your verdict.
             </div>
           ) : (
             <div className="space-y-3">
@@ -683,7 +723,7 @@ export function CharacterCheckView({
                     className="rounded-2xl border border-[#222B3F] bg-[#101522] p-4 space-y-2.5"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span
                           className="h-2.5 w-2.5 rounded-full"
                           style={{ backgroundColor: char?.color ?? "#94A3B8" }}
@@ -707,7 +747,7 @@ export function CharacterCheckView({
                           <button
                             type="button"
                             onClick={() => onJumpToNode(linkedNode.id)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-[#263149] bg-[#141B2B] px-2 py-0.5 text-[11px] text-indigo-300 hover:border-indigo-400 transition-colors"
+                            className="inline-flex items-center gap-1 rounded-lg border border-[#263149] bg-[#141B2B] px-2 py-1 text-[11px] text-indigo-300 hover:border-indigo-400 transition-colors"
                           >
                             {linkedNode.title}
                             <ArrowUpRight className="h-3 w-3" />
