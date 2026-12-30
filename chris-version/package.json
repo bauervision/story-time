@@ -1,0 +1,8 @@
+{
+  "name": "story-time-v2",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "node check.mjs"
+  }
+}

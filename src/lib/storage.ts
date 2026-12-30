@@ -1,8 +1,75 @@
 import { z } from "zod";
+import { createEmptyEnneagram, createEmptyLookSpec } from "@/lib/enneagram";
 import { createInitialWorkspace } from "@/lib/starter-story";
 import type { StoryWorkspaceData } from "@/types/story";
 
 const STORAGE_KEY = "story-time:workspace:v1";
+
+const enneagramNumberSchema = z.union([
+  z.literal(1),
+  z.literal(2),
+  z.literal(3),
+  z.literal(4),
+  z.literal(5),
+  z.literal(6),
+  z.literal(7),
+  z.literal(8),
+  z.literal(9),
+]);
+
+const enneagramSchema = z
+  .object({
+    type: enneagramNumberSchema.nullable().default(null),
+    wing: enneagramNumberSchema.nullable().default(null),
+    instinct: z.enum(["sp", "so", "sx", ""]).default(""),
+    customNotes: z.string().default(""),
+  })
+  .default(createEmptyEnneagram);
+
+const lookSpecSchema = z
+  .object({
+    ageRange: z.string().default(""),
+    buildAndHeight: z.string().default(""),
+    faceAndFeatures: z.string().default(""),
+    hair: z.string().default(""),
+    clothingStyle: z.string().default(""),
+    distinctiveDetails: z.string().default(""),
+    artStyle: z
+      .enum([
+        "cinematic_portrait",
+        "painterly_concept",
+        "illustrated_novel",
+        "noir_charcoal",
+        "editorial_illustration",
+      ])
+      .default("cinematic_portrait"),
+    lightingMood: z.string().default(""),
+    extraPrompt: z.string().default(""),
+  })
+  .default(createEmptyLookSpec);
+
+const lookRemixReferenceSchema = z.object({
+  versionId: z.string(),
+  versionLabel: z.string(),
+  takeWhat: z.string(),
+});
+
+const lookVersionSchema = z.object({
+  id: z.string(),
+  version: z.string(),
+  major: z.number().int().min(1),
+  minor: z.number().int().min(0),
+  label: z.string().default(""),
+  promptUsed: z.string().default(""),
+  specSnapshot: lookSpecSchema,
+  remixRefs: z.array(lookRemixReferenceSchema).default([]),
+  thumbnailDataUrl: z.string().nullable().default(null),
+  imageStorageKey: z.string().nullable().default(null),
+  source: z.enum(["ai", "upload", "blueprint"]).default("ai"),
+  model: z.string().default(""),
+  notes: z.string().default(""),
+  createdAt: z.string(),
+});
 
 const relationshipSchema = z.object({
   id: z.string(),
@@ -15,8 +82,13 @@ const characterSchema = z.object({
   id: z.string(),
   name: z.string(),
   role: z.enum(["protagonist", "antagonist", "deuteragonist", "mentor", "foil", "supporting"]),
+  gender: z.string().default(""),
   color: z.string(),
   archetype: z.string(),
+  enneagram: enneagramSchema,
+  lookSpec: lookSpecSchema,
+  lookVersions: z.array(lookVersionSchema).default([]),
+  activeLookVersionId: z.string().nullable().default(null),
   traits: z.array(z.string()),
   temperament: z.string(),
   coreDesire: z.string(),
@@ -76,10 +148,28 @@ const sparkSchema = z.object({
   id: z.string(),
   title: z.string(),
   body: z.string(),
-  category: z.enum(["plot", "scene", "dialogue", "character", "world", "twist"]),
+  category: z.enum([
+    "plot",
+    "scene",
+    "dialogue",
+    "character",
+    "world",
+    "twist",
+    "theme",
+    "question",
+  ]),
   characterIds: z.array(z.string()),
+  position: z.object({ x: z.number(), y: z.number() }).optional(),
   promotedNodeId: z.string().nullable(),
   createdAt: z.string(),
+});
+
+const brainstormEdgeSchema = z.object({
+  id: z.string(),
+  source: z.string(),
+  target: z.string(),
+  kind: z.enum(["leads_to", "combines", "supports", "conflicts", "foreshadows", "what_if"]),
+  label: z.string(),
 });
 
 const checkRecordSchema = z.object({
@@ -106,6 +196,7 @@ export const storyProjectSchema = z.object({
   nodes: z.array(plotNodeSchema),
   edges: z.array(plotEdgeSchema),
   sparks: z.array(sparkSchema),
+  brainstormEdges: z.array(brainstormEdgeSchema).default([]),
   checks: z.array(checkRecordSchema),
   createdAt: z.string(),
   updatedAt: z.string(),

@@ -8,7 +8,64 @@ export type EdgeKind = "sequence" | "cause" | "branch" | "subplot";
 export type CharacterRole =
   "protagonist" | "antagonist" | "deuteragonist" | "mentor" | "foil" | "supporting";
 
-export type SparkCategory = "plot" | "scene" | "dialogue" | "character" | "world" | "twist";
+export type EnneagramNumber = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+
+export type EnneagramInstinct = "sp" | "so" | "sx" | "";
+
+export interface CharacterEnneagram {
+  type: EnneagramNumber | null;
+  wing: EnneagramNumber | null;
+  instinct: EnneagramInstinct;
+  customNotes: string;
+}
+
+export type LookArtStyle =
+  | "cinematic_portrait"
+  | "painterly_concept"
+  | "illustrated_novel"
+  | "noir_charcoal"
+  | "editorial_illustration";
+
+export interface CharacterLookSpec {
+  ageRange: string;
+  buildAndHeight: string;
+  faceAndFeatures: string;
+  hair: string;
+  clothingStyle: string;
+  distinctiveDetails: string;
+  artStyle: LookArtStyle;
+  lightingMood: string;
+  extraPrompt: string;
+}
+
+export interface LookRemixReference {
+  versionId: string;
+  versionLabel: string;
+  takeWhat: string;
+}
+
+export interface CharacterLookVersion {
+  id: string;
+  version: string;
+  major: number;
+  minor: number;
+  label: string;
+  promptUsed: string;
+  specSnapshot: CharacterLookSpec;
+  remixRefs: LookRemixReference[];
+  thumbnailDataUrl: string | null;
+  imageStorageKey: string | null;
+  source: "ai" | "upload" | "blueprint";
+  model: string;
+  notes: string;
+  createdAt: string;
+}
+
+export type SparkCategory =
+  "plot" | "scene" | "dialogue" | "character" | "world" | "twist" | "theme" | "question";
+
+export type BrainstormEdgeKind =
+  "leads_to" | "combines" | "supports" | "conflicts" | "foreshadows" | "what_if";
 
 export type CheckVerdict = "aligned" | "tension" | "out_of_character";
 
@@ -25,8 +82,13 @@ export interface CharacterProfile {
   id: string;
   name: string;
   role: CharacterRole;
+  gender: string;
   color: string;
   archetype: string;
+  enneagram: CharacterEnneagram;
+  lookSpec: CharacterLookSpec;
+  lookVersions: CharacterLookVersion[];
+  activeLookVersionId: string | null;
   traits: string[];
   temperament: string;
   coreDesire: string;
@@ -79,8 +141,17 @@ export interface IdeaSpark {
   body: string;
   category: SparkCategory;
   characterIds: string[];
+  position?: { x: number; y: number };
   promotedNodeId: string | null;
   createdAt: string;
+}
+
+export interface BrainstormEdge {
+  id: string;
+  source: string;
+  target: string;
+  kind: BrainstormEdgeKind;
+  label: string;
 }
 
 export interface CharacterCheckRecord {
@@ -107,6 +178,7 @@ export interface StoryProject {
   nodes: PlotNode[];
   edges: PlotEdge[];
   sparks: IdeaSpark[];
+  brainstormEdges: BrainstormEdge[];
   checks: CharacterCheckRecord[];
   createdAt: string;
   updatedAt: string;

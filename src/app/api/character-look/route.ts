@@ -1,0 +1,274 @@
+import { NextResponse } from "next/server";
+import { z } from "zod";
+import { buildCharacterLookPrompt } from "@/lib/enneagram";
+import type {
+  CharacterRole,
+  EnneagramInstinct,
+  EnneagramNumber,
+  LookArtStyle,
+} from "@/types/story";
+
+const DEFAULT_IMAGE_MODEL = "gemini-2.5-flash-image";
+
+const enneagramNumberSchema = z.union([
+  z.literal(1),
+  z.literal(2),
+  z.literal(3),
+  z.literal(4),
+  z.literal(5),
+  z.literal(6),
+  z.literal(7),
+  z.literal(8),
+  z.literal(9),
+]);
+
+const lookRequestSchema = z.object({
+  storyTitle: z.string().min(1).max(200),
+  storyGenre: z.string().max(120).optional().default(""),
+  character: z.object({
+    name: z.string().min(1).max(120),
+    role: z.enum(["protagonist", "antagonist", "deuteragonist", "mentor", "foil", "supporting"]),
+    gender: z.string().max(80).optional().default(""),
+    archetype: z.string().max(300).optional().default(""),
+    enneagram: z
+      .object({
+        type: enneagramNumberSchema.nullable().default(null),
+        wing: enneagramNumberSchema.nullable().default(null),
+        instinct: z.enum(["sp", "so", "sx", ""]).default(""),
+        customNotes: z.string().max(600).default(""),
+      })
+      .optional()
+      .default({ type: null, wing: null, instinct: "", customNotes: "" }),
+  }),
+  spec: z.object({
+    ageRange: z.string().max(120).default(""),
+    buildAndHeight: z.string().max(240).default(""),
+    faceAndFeatures: z.string().max(400).default(""),
+    hair: z.string().max(240).default(""),
+    clothingStyle: z.string().max(400).default(""),
+    distinctiveDetails: z.string().max(400).default(""),
+    artStyle: z
+      .enum([
+        "cinematic_portrait",
+        "painterly_concept",
+        "illustrated_novel",
+        "noir_charcoal",
+        "editorial_illustration",
+      ])
+      .default("cinematic_portrait"),
+    lightingMood: z.string().max(240).default(""),
+    extraPrompt: z.string().max(1000).default(""),
+  }),
+  remixRefs: z
+    .array(
+      z.object({
+        versionId: z.string().max(80),
+        versionLabel: z.string().max(40),
+        takeWhat: z.string().max(300),
+        imageDataUrl: z.string().max(3_500_000).nullable().optional(),
+      }),
+    )
+    .max(4)
+    .optional()
+    .default([]),
+});
+
+function parseDataUrl(dataUrl: string): { mimeType: string; data: string } | null {
+  const match = /^data:(image\/(?:png|jpeg|jpg|webp));base64,([A-Za-z0-9+/=]+)$/.exec(
+    dataUrl.trim(),
+  );
+  if (!match) return null;
+  const mimeType = match[1] === "image/jpg" ? "image/jpeg" : match[1]!;
+  return { mimeType, data: match[2]! };
+}
+
+function extractImageAndText(payload: unknown): {
+  imageDataUrl: string | null;
+  modelNote: string;
+} {
+  if (!payload || typeof payload !== "object") {
+    return { imageDataUrl: null, modelNote: "" };
+  }
+  const candidates = (payload as { candidates?: unknown }).candidates;
+  if (!Array.isArray(candidates) || candidates.length === 0) {
+    return { imageDataUrl: null, modelNote: "" };
+  }
+
+  let imageDataUrl: string | null = null;
+  const notes: string[] = [];
+
+  for (const candidate of candidates) {
+    const parts = (
+      candidate as {
+        content?: {
+          parts?: Array<{
+            text?: unknown;
+            inlineData?: { mimeType?: unknown; data?: unknown };
+            inline_data?: { mime_type?: unknown; data?: unknown };
+          }>;
+        };
+      }
+    )?.content?.parts;
+
+    if (!Array.isArray(parts)) continue;
+    for (const part of parts) {
+      if (typeof part?.text === "string" && part.text.trim()) {
+        notes.push(part.text.trim());
+      }
+      const inline = part?.inlineData ?? part?.inline_data;
+      if (!imageDataUrl && inline && typeof inline.data === "string" && inline.data.length > 0) {
+        const mime =
+          "mimeType" in inline && typeof inline.mimeType === "string"
+            ? inline.mimeType
+            : "mime_type" in inline && typeof inline.mime_type === "string"
+              ? inline.mime_type
+              : "image/png";
+        imageDataUrl = `data:${mime};base64,${inline.data}`;
+      }
+    }
+  }
+
+  return { imageDataUrl, modelNote: notes.join(" ").slice(0, 400) };
+}
+
+export async function GET() {
+  const configured = Boolean(process.env.GEMINI_API_KEY?.trim());
+  const model = process.env.GEMINI_IMAGE_MODEL?.trim() || DEFAULT_IMAGE_MODEL;
+  return NextResponse.json({ aiConfigured: configured, model });
+}
+
+export async function POST(request: Request) {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  const model = process.env.GEMINI_IMAGE_MODEL?.trim() || DEFAULT_IMAGE_MODEL;
+
+  let body: unknown;
+  try {
+    body = await request.json();
+  } catch {
+    return NextResponse.json({ error: "Invalid JSON request body." }, { status: 400 });
+  }
+
+  const parsed = lookRequestSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Invalid character look payload.", details: parsed.error.flatten() },
+      { status: 400 },
+    );
+  }
+
+  const { storyTitle, storyGenre, character, spec, remixRefs } = parsed.data;
+  const promptUsed = buildCharacterLookPrompt({
+    character: {
+      name: character.name,
+      role: character.role as CharacterRole,
+      gender: character.gender,
+      archetype: character.archetype,
+      enneagram: {
+        type: character.enneagram.type as EnneagramNumber | null,
+        wing: character.enneagram.wing as EnneagramNumber | null,
+        instinct: character.enneagram.instinct as EnneagramInstinct,
+        customNotes: character.enneagram.customNotes,
+      },
+    },
+    storyTitle,
+    storyGenre,
+    spec: {
+      ...spec,
+      artStyle: spec.artStyle as LookArtStyle,
+    },
+    remixRefs: remixRefs.map((r) => ({
+      versionId: r.versionId,
+      versionLabel: r.versionLabel,
+      takeWhat: r.takeWhat,
+    })),
+  });
+
+  if (!apiKey) {
+    return NextResponse.json(
+      {
+        error:
+          "GEMINI_API_KEY is not configured in .env.local. Add a server-side key to generate AI portraits, or upload a reference image / save this look blueprint below.",
+        code: "AI_NOT_CONFIGURED",
+        promptUsed,
+      },
+      { status: 503 },
+    );
+  }
+
+  const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
+
+  for (const ref of remixRefs) {
+    if (!ref.imageDataUrl) continue;
+    const parsedImage = parseDataUrl(ref.imageDataUrl);
+    if (!parsedImage) continue;
+    parts.push({
+      text: `Reference Image [${ref.versionLabel}] — borrow specifically: ${ref.takeWhat || "visual likeness and tone"}`,
+    });
+    parts.push({
+      inlineData: {
+        mimeType: parsedImage.mimeType,
+        data: parsedImage.data,
+      },
+    });
+  }
+
+  parts.push({ text: promptUsed });
+
+  try {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+    const response = await fetch(endpoint, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": apiKey,
+      },
+      body: JSON.stringify({
+        contents: [{ role: "user", parts }],
+        generationConfig: {
+          responseModalities: ["TEXT", "IMAGE"],
+          imageConfig: {
+            aspectRatio: "3:4",
+          },
+        },
+      }),
+    });
+
+    if (!response.ok) {
+      const errorText = await response.text().catch(() => "");
+      return NextResponse.json(
+        {
+          error: `Gemini Image API returned ${response.status}. Verify GEMINI_API_KEY and GEMINI_IMAGE_MODEL (${model}) in .env.local.`,
+          detail: errorText.slice(0, 320),
+          promptUsed,
+        },
+        { status: 502 },
+      );
+    }
+
+    const payload: unknown = await response.json();
+    const { imageDataUrl, modelNote } = extractImageAndText(payload);
+    if (!imageDataUrl) {
+      return NextResponse.json(
+        {
+          error:
+            modelNote ||
+            "Gemini responded without an image. Try softening the description or checking GEMINI_IMAGE_MODEL.",
+          promptUsed,
+        },
+        { status: 502 },
+      );
+    }
+
+    return NextResponse.json({
+      imageDataUrl,
+      promptUsed,
+      model,
+      modelNote,
+    });
+  } catch {
+    return NextResponse.json(
+      { error: "Could not reach Gemini Image API from the server.", promptUsed },
+      { status: 502 },
+    );
+  }
+}

@@ -15,8 +15,10 @@ import {
   Sparkles,
   Wand2,
 } from "lucide-react";
+import { CharacterAvatar } from "@/components/codex/CharacterAvatar";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { VERDICT_META } from "@/lib/constants";
+import { ENNEAGRAM_TYPES, formatEnneagramBadge } from "@/lib/enneagram";
 import { getUpstreamNodes, orderNodesTopologically } from "@/lib/graph";
 import type { CharacterCheckRecord, CheckVerdict, StoryProject } from "@/types/story";
 
@@ -142,6 +144,14 @@ export function CharacterCheckView({
     setSavedNotice(false);
 
     try {
+      const enneaDef = selectedCharacter.enneagram?.type
+        ? ENNEAGRAM_TYPES[selectedCharacter.enneagram.type]
+        : null;
+      const enneaBadge = formatEnneagramBadge(selectedCharacter.enneagram);
+      const enneagramSummary = enneaDef
+        ? `${enneaBadge} (${enneaDef.name}) — Core Motivation: ${enneaDef.coreMotivation} Core Fear: ${enneaDef.coreFear} Blind Spot: ${enneaDef.blindSpot}${selectedCharacter.enneagram.customNotes ? ` Story nuance: ${selectedCharacter.enneagram.customNotes}` : ""}`
+        : "";
+
       const response = await fetch("/api/character-check", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -152,7 +162,9 @@ export function CharacterCheckView({
           character: {
             name: selectedCharacter.name,
             role: selectedCharacter.role,
+            gender: selectedCharacter.gender ?? "",
             archetype: selectedCharacter.archetype,
+            enneagramSummary,
             traits: selectedCharacter.traits,
             temperament: selectedCharacter.temperament,
             coreDesire: selectedCharacter.coreDesire,
@@ -599,13 +611,24 @@ export function CharacterCheckView({
           <div className="rounded-2xl border border-[#232D42] bg-[#101522] p-4 sm:p-5 space-y-4">
             <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5 min-w-0">
-                <span
-                  className="h-3 w-3 rounded-full shrink-0"
-                  style={{ backgroundColor: selectedCharacter.color }}
-                />
-                <h3 className="truncate text-sm font-semibold text-slate-100">
-                  {selectedCharacter.name} — Live Codex Lens
-                </h3>
+                <CharacterAvatar character={selectedCharacter} size="md" preferFullRes />
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <h3 className="truncate text-sm font-semibold text-slate-100">
+                      {selectedCharacter.name} — Live Codex Lens
+                    </h3>
+                    {formatEnneagramBadge(selectedCharacter.enneagram) && (
+                      <span className="rounded bg-indigo-500/20 border border-indigo-400/30 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-200">
+                        {formatEnneagramBadge(selectedCharacter.enneagram)}
+                      </span>
+                    )}
+                  </div>
+                  {selectedCharacter.enneagram?.type && (
+                    <p className="text-[11px] text-slate-400 truncate">
+                      Blind spot: {ENNEAGRAM_TYPES[selectedCharacter.enneagram.type].blindSpot}
+                    </p>
+                  )}
+                </div>
               </div>
               <button
                 type="button"

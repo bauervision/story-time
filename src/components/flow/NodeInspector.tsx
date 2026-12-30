@@ -14,8 +14,10 @@ import {
   Users,
   X,
 } from "lucide-react";
+import { CharacterAvatar } from "@/components/codex/CharacterAvatar";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { BEAT_TYPE_META, EDGE_KIND_META, NODE_STATUS_META, VERDICT_META } from "@/lib/constants";
+import { ENNEAGRAM_TYPES, formatEnneagramBadge } from "@/lib/enneagram";
 import { countWords } from "@/lib/graph";
 import type {
   BeatType,
@@ -474,15 +476,19 @@ export function NodeInspector({
                         <button
                           type="button"
                           onClick={() => onJumpToCharacter(char.id)}
-                          className="flex items-center gap-2 text-left group min-w-0"
+                          className="flex items-center gap-2.5 text-left group min-w-0"
                         >
-                          <span
-                            className="h-2.5 w-2.5 rounded-full shrink-0"
-                            style={{ backgroundColor: char.color }}
-                          />
+                          <CharacterAvatar character={char} size="md" />
                           <div className="min-w-0">
-                            <div className="truncate text-xs font-semibold text-slate-100 group-hover:text-indigo-300 transition-colors">
-                              {char.name}
+                            <div className="flex items-center gap-1.5">
+                              <span className="truncate text-xs font-semibold text-slate-100 group-hover:text-indigo-300 transition-colors">
+                                {char.name}
+                              </span>
+                              {formatEnneagramBadge(char.enneagram) && (
+                                <span className="rounded bg-indigo-500/20 px-1 py-0.5 font-mono text-[9px] font-semibold text-indigo-200 shrink-0">
+                                  {formatEnneagramBadge(char.enneagram)}
+                                </span>
+                              )}
                             </div>
                             <div className="text-[11px] text-slate-400 line-clamp-1">
                               {char.archetype || char.role}
@@ -505,6 +511,12 @@ export function NodeInspector({
                           <BookOpen className="h-3 w-3 text-indigo-400" />
                           Codex Guardrails
                         </div>
+                        {char.enneagram?.type && (
+                          <p className="text-slate-300">
+                            <span className="text-indigo-300/90">Blind spot: </span>
+                            {ENNEAGRAM_TYPES[char.enneagram.type].blindSpot}
+                          </p>
+                        )}
                         {char.traits.length > 0 && (
                           <p className="text-slate-300">
                             <span className="text-slate-500">Traits: </span>

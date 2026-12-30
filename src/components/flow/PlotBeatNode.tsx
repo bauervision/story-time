@@ -3,6 +3,7 @@
 import { memo } from "react";
 import { Handle, Position, type Node, type NodeProps } from "@xyflow/react";
 import { PenLine, ShieldAlert, Sparkles } from "lucide-react";
+import { CharacterAvatar } from "@/components/codex/CharacterAvatar";
 import { BEAT_TYPE_META, NODE_STATUS_META } from "@/lib/constants";
 import { countWords } from "@/lib/graph";
 import type { CharacterProfile, PlotNode } from "@/types/story";
@@ -143,12 +144,9 @@ function PlotBeatNodeComponent({ data }: NodeProps<PlotFlowNode>) {
               taggedCharacters.slice(0, 4).map((char) => (
                 <span
                   key={char.id}
-                  className="inline-flex items-center gap-1 rounded-full border border-[#263047] bg-[#0D111A] px-2 py-0.5 text-[10px] font-medium text-slate-200"
+                  className="inline-flex items-center gap-1 rounded-full border border-[#263047] bg-[#0D111A] pl-0.5 pr-2 py-0.5 text-[10px] font-medium text-slate-200"
                 >
-                  <span
-                    className="h-1.5 w-1.5 rounded-full shrink-0"
-                    style={{ backgroundColor: char.color }}
-                  />
+                  <CharacterAvatar character={char} size="xs" />
                   <span className="max-w-[72px] truncate">{char.name.split(" ")[0]}</span>
                 </span>
               ))

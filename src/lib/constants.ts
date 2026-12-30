@@ -1,5 +1,6 @@
 import type {
   BeatType,
+  BrainstormEdgeKind,
   CharacterRole,
   CheckVerdict,
   EdgeKind,
@@ -16,6 +17,38 @@ export const CHARACTER_COLORS = [
   { name: "Coral", hex: "#FB7185" },
   { name: "Teal", hex: "#2DD4BF" },
   { name: "Orange", hex: "#FB923C" },
+] as const;
+
+export const ARCHETYPE_PRESETS = [
+  "Reluctant Hero",
+  "Investigator",
+  "Wise Mentor",
+  "Trickster",
+  "Tragic Visionary",
+  "Guardian",
+  "Rebel / Outlaw",
+  "Mastermind",
+  "Caregiver",
+  "Foil / Rival",
+  "Anti-Hero",
+  "Everyperson",
+] as const;
+
+export const GENDER_OPTIONS = [
+  "Female",
+  "Male",
+  "Non-binary",
+  "Androgynous",
+  "Genderfluid",
+] as const;
+
+export const REMIX_ELEMENT_PRESETS = [
+  "Face & eyes",
+  "Hair",
+  "Expression",
+  "Outfit & silhouette",
+  "Lighting & mood",
+  "Color palette",
 ] as const;
 
 export const BEAT_TYPE_META: Record<
@@ -98,6 +131,18 @@ export const EDGE_KIND_META: Record<EdgeKind, { label: string; stroke: string; d
     subplot: { label: "Subplot Thread", stroke: "#A78BFA", dashed: true },
   };
 
+export const BRAINSTORM_EDGE_META: Record<
+  BrainstormEdgeKind,
+  { label: string; stroke: string; dashed?: boolean }
+> = {
+  leads_to: { label: "Leads To", stroke: "#818CF8" },
+  combines: { label: "Combines With", stroke: "#34D399" },
+  supports: { label: "Supports", stroke: "#38BDF8" },
+  conflicts: { label: "Conflicts With", stroke: "#FB7185", dashed: true },
+  foreshadows: { label: "Foreshadows", stroke: "#A78BFA", dashed: true },
+  what_if: { label: "What If?", stroke: "#FBBF24", dashed: true },
+};
+
 export const CHARACTER_ROLE_LABELS: Record<CharacterRole, string> = {
   protagonist: "Protagonist",
   antagonist: "Antagonist",
@@ -107,16 +152,50 @@ export const CHARACTER_ROLE_LABELS: Record<CharacterRole, string> = {
   supporting: "Supporting",
 };
 
-export const SPARK_CATEGORY_META: Record<SparkCategory, { label: string; badgeClass: string }> = {
-  plot: { label: "Plot Hook", badgeClass: "bg-indigo-500/15 text-indigo-300 border-indigo-500/30" },
-  scene: { label: "Scene Idea", badgeClass: "bg-sky-500/15 text-sky-300 border-sky-500/30" },
+export const SPARK_CATEGORY_META: Record<
+  SparkCategory,
+  { label: string; accent: string; badgeClass: string }
+> = {
+  plot: {
+    label: "Plot Hook",
+    accent: "#818CF8",
+    badgeClass: "bg-indigo-500/15 text-indigo-300 border-indigo-500/30",
+  },
+  scene: {
+    label: "Scene Idea",
+    accent: "#38BDF8",
+    badgeClass: "bg-sky-500/15 text-sky-300 border-sky-500/30",
+  },
   dialogue: {
     label: "Dialogue",
+    accent: "#34D399",
     badgeClass: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
   },
-  character: { label: "Character", badgeClass: "bg-pink-500/15 text-pink-300 border-pink-500/30" },
-  world: { label: "World", badgeClass: "bg-violet-500/15 text-violet-300 border-violet-500/30" },
-  twist: { label: "Twist", badgeClass: "bg-amber-500/15 text-amber-300 border-amber-500/30" },
+  character: {
+    label: "Character",
+    accent: "#F472B6",
+    badgeClass: "bg-pink-500/15 text-pink-300 border-pink-500/30",
+  },
+  world: {
+    label: "World",
+    accent: "#A78BFA",
+    badgeClass: "bg-violet-500/15 text-violet-300 border-violet-500/30",
+  },
+  twist: {
+    label: "Twist",
+    accent: "#FBBF24",
+    badgeClass: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+  },
+  theme: {
+    label: "Theme",
+    accent: "#2DD4BF",
+    badgeClass: "bg-teal-500/15 text-teal-300 border-teal-500/30",
+  },
+  question: {
+    label: "What If?",
+    accent: "#FB923C",
+    badgeClass: "bg-orange-500/15 text-orange-300 border-orange-500/30",
+  },
 };
 
 export const VERDICT_META: Record<

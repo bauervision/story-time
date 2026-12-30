@@ -1,0 +1,869 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Story Time</title>
+<script src="../data.js"></script>
+<style>
+:root{
+  --paper:#faf6ef; --card:#ffffff; --ink:#2b2320; --ink-soft:#6b5e55; --ink-faint:#9b8d82;
+  --line:#e6ddd0; --accent:#8a4f2d; --accent-deep:#6e3d21; --accent-wash:#f3e7db;
+  --good:#2e6b3f; --good-wash:#e5f1e7; --warn:#9a6700; --warn-wash:#fdf1d7;
+  --bad:#a13333; --bad-wash:#f9e6e6; --unk:#5a5f6b; --unk-wash:#eceef1;
+  --radius:14px; --tap:44px;
+  --serif:Georgia,'Times New Roman',serif;
+  --sans:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;height:100%}
+body{
+  background:var(--paper); color:var(--ink); font-family:var(--sans);
+  font-size:16px; line-height:1.5; -webkit-text-size-adjust:100%;
+  overscroll-behavior-y:none;
+}
+button{font:inherit;color:inherit;cursor:pointer}
+input,textarea,select{font:inherit;font-size:16px;color:inherit}
+:focus-visible{outline:3px solid var(--accent); outline-offset:2px; border-radius:6px}
+[hidden]{display:none !important}
+.sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+
+/* ---------- app frame ---------- */
+#app{
+  max-width:760px;margin:0 auto;min-height:100dvh;display:flex;flex-direction:column;
+  padding-bottom:env(safe-area-inset-bottom);
+}
+#topbar{
+  position:sticky;top:0;z-index:20;background:var(--paper);
+  border-bottom:1px solid var(--line);
+  display:flex;align-items:center;gap:8px;min-height:56px;padding:4px 10px;
+}
+#topbar .brand{font-family:var(--serif);font-weight:700;font-size:1.15rem;color:var(--accent-deep);letter-spacing:.01em}
+#crumbs{flex:1;min-width:0;display:flex;align-items:center;gap:2px;overflow:hidden;white-space:nowrap}
+#crumbs button{
+  background:none;border:none;padding:10px 6px;min-height:var(--tap);color:var(--ink-soft);
+  text-decoration:none;font-size:.95rem;border-radius:8px;
+}
+#crumbs button:hover{color:var(--accent-deep);text-decoration:underline}
+#crumbs .sep{color:var(--ink-faint)}
+#crumbs .here{color:var(--ink);font-weight:600}
+#main{flex:1;display:flex;flex-direction:column;min-height:0}
+#view{flex:1;display:flex;flex-direction:column;min-height:0;padding:12px 14px calc(20px + env(safe-area-inset-bottom))}
+
+/* ---------- generic controls ---------- */
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:8px;
+  min-height:var(--tap);padding:8px 16px;border-radius:12px;border:1px solid var(--line);
+  background:var(--card);color:var(--ink);font-weight:600;text-decoration:none;
+}
+.btn:hover{border-color:var(--accent)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.primary:hover{background:var(--accent-deep)}
+.btn.ghost{background:transparent;border-color:transparent}
+.btn.ghost:hover{background:var(--accent-wash)}
+.btn.danger{color:var(--bad)}
+.btn.danger.armed{background:var(--bad);border-color:var(--bad);color:#fff}
+.btn.small{min-height:38px;padding:4px 12px;font-size:.9rem}
+.btn.icon{min-width:var(--tap);padding:8px}
+.field{display:flex;flex-direction:column;gap:4px;margin:0 0 12px}
+.field label{font-size:.85rem;font-weight:700;color:var(--ink-soft);text-transform:uppercase;letter-spacing:.05em}
+.field input,.field textarea,.field select{
+  width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--card);
+}
+.field textarea{min-height:96px;resize:vertical}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px}
+.empty{color:var(--ink-soft);text-align:center;padding:36px 16px;font-style:italic}
+.tag{
+  display:inline-block;padding:2px 10px;border-radius:999px;font-size:.78rem;font-weight:700;
+  background:var(--accent-wash);color:var(--accent-deep);
+}
+.vtag{display:inline-block;padding:3px 10px;border-radius:999px;font-size:.8rem;font-weight:700}
+.vtag.in-character{background:var(--good-wash);color:var(--good)}
+.vtag.tension{background:var(--warn-wash);color:var(--warn)}
+.vtag.out-of-character{background:var(--bad-wash);color:var(--bad)}
+.vtag.unsure{background:var(--unk-wash);color:var(--unk)}
+
+/* ---------- toasts ---------- */
+#toasts{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom));z-index:100;display:flex;flex-direction:column;gap:8px;width:min(92vw,420px)}
+.toast{
+  display:flex;align-items:center;gap:12px;background:var(--ink);color:var(--paper);
+  padding:12px 16px;border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.25);
+  animation:rise .25s ease;
+}
+.toast span{flex:1}
+.toast button{background:none;border:1px solid rgba(255,255,255,.4);color:#fff;border-radius:8px;padding:6px 14px;min-height:38px;font-weight:700}
+.toast button:hover{background:rgba(255,255,255,.15)}
+@keyframes rise{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:none}}
+
+/* ---------- capture bar (mobile quick idea) ---------- */
+#capture{
+  position:fixed;left:0;right:0;bottom:0;z-index:30;
+  background:var(--card);border-top:1px solid var(--line);
+  padding:8px 12px calc(8px + env(safe-area-inset-bottom));
+  display:flex;gap:8px;align-items:center;
+}
+#capture input{flex:1;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--paper)}
+#capture button{min-width:var(--tap);min-height:var(--tap)}
+
+/* ---------- desk layout ---------- */
+@media (min-width:900px){
+  body{overflow:hidden;height:100vh}
+  #app{max-width:none;height:100vh;flex-direction:row;padding:0}
+  #sidebar{
+    width:280px;flex:none;background:var(--accent-wash);border-right:1px solid var(--line);
+    display:flex;flex-direction:column;min-height:0;height:100vh;
+  }
+  #topbar{display:none}
+  #main{height:100vh;min-height:0}
+  #view{padding:20px 24px;overflow:hidden}
+  #capture{display:none}
+}
+@media (max-width:899.98px){
+  #sidebar{display:none}
+  #view{padding-bottom:96px}
+}
+</style>
+</head>
+<body>
+<div id="app">
+  <aside id="sidebar" aria-label="Stories"></aside>
+  <div style="flex:1;display:flex;flex-direction:column;min-width:0;min-height:0">
+    <header id="topbar">
+      <span class="brand">Story Time</span>
+      <nav id="crumbs" aria-label="Breadcrumb"></nav>
+      <button class="btn ghost icon" id="homeBtn" title="All stories" aria-label="All stories">⌂</button>
+    </header>
+    <main id="main"><div id="view"></div></main>
+  </div>
+</div>
+<div id="capture" hidden>
+  <input id="captureInput" type="text" placeholder="Catch an idea…" aria-label="Quick idea" autocomplete="off">
+  <button class="btn primary" id="captureGo" aria-label="Save idea">＋</button>
+</div>
+<div id="toasts" role="status" aria-live="polite"></div>
+<script>
+"use strict";
+/* ============ helpers ============ */
+const $ = (s, r) => (r || document).querySelector(s);
+const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const el = (tag, attrs, ...kids) => {
+  const n = document.createElement(tag);
+  for (const k in attrs || {}) {
+    const v = attrs[k];
+    if (v == null || v === false) continue;
+    if (k === "class") n.className = v;
+    else if (k.startsWith("on")) n.addEventListener(k.slice(2), v);
+    else if (k === "html") n.innerHTML = v;
+    else n.setAttribute(k, v === true ? "" : v);
+  }
+  for (const kid of kids) if (kid != null) n.append(kid.nodeType ? kid : document.createTextNode(kid));
+  return n;
+};
+function toast(msg, undoFn) {
+  const t = el("div", { class: "toast" }, el("span", {}, msg));
+  if (undoFn) t.append(el("button", { type: "button", onclick: () => { undoFn(); t.remove(); } }, "Undo"));
+  $("#toasts").append(t);
+  setTimeout(() => t.remove(), 6000);
+}
+
+/* ============ fallback shared data (used when ../data.js is missing) ============ */
+function makeFallbackData() {
+  const userParam = () => {
+    const m = /[?&]user=(\d)/.exec(location.search);
+    if (m) return Math.min(4, Math.max(0, +m[1]));
+    return 1; // Mike's port decides in the real setup; default to the normal user
+  };
+  const ch = (id, name, extra) => Object.assign({ id, name, role: "", want: "", fear: "", voice: "", pressure: "", never: "", arc: "", traits: [], relationships: [] }, extra || {});
+  const story = (id, title, chars, pps, links, ideas, checks) => ({ id, title, characters: chars, plotPoints: pps, links, ideas, checks });
+  const ness = ch("nessa", "Nessa Vane", {
+    role: "Archivist, secretly the bell-ringer", want: "To protect the town's true history",
+    fear: "Being seen", voice: "Quiet sentences, precise words", pressure: "Goes still, then acts once",
+    never: "She would never raise her voice in public", arc: "From watcher to witness",
+    traits: ["quiet", "precise", "watchful"], relationships: [{ to: "tam", note: "Old friend, drifting" }]
+  });
+  const tam = ch("tam", "Tam Oyerinde", {
+    role: "Bell-ringer's apprentice", want: "To matter", fear: "Being ordinary",
+    voice: "Fast, jokey, deflects with humor", pressure: "Talks too much, then bolts",
+    never: "He would never leave a friend behind", arc: "From sidekick to keeper of the bells",
+    traits: ["funny", "loyal", "restless"], relationships: [{ to: "nessa", note: "Looks up to her" }]
+  });
+  const pp = (id, title, summary, draft) => ({ id, title, summary: summary || "", draft: draft || "" });
+  const full = story("wrong-bell", "The Wrong Bell", [ness, tam],
+    [
+      pp("bell-rings", "The Bell Rings at Midnight", "Nessa hears the bells ring though the ringer is missing.", "The bell rang at midnight and Nessa was awake, as always. She counted eleven strokes, not ten. She wrote it down before she could talk herself out of it."),
+      pp("archive-fire", "The Archive Fire", "Someone burns the town records; Nessa saves one box."),
+      pp("tam-confesses", "Tam Confesses", "Tam admits he rang the bell to be noticed."),
+      pp("truth-read", "The Truth Is Read Aloud", "Nessa reads the saved records to the town square.")
+    ],
+    [{ from: "bell-rings", to: "tam-confesses", note: "leads to" }, { from: "tam-confesses", to: "archive-fire", note: "leads to" }, { from: "archive-fire", to: "truth-read", note: "leads to" }],
+    [{ id: uid(), text: "What if the bell is right and the town is wrong?", story: "", charId: null, converted: false }],
+    []);
+  const empty = story("empty-draft", "Untitled Story", [], [], [], [], []);
+  const longTitle = story("long-titles", "A Story With A Very Very Long Title That Goes On And On To Test That Long Titles Wrap And Stay Readable On Small Screens Without Breaking The Layout Or Overlapping Other Controls", [], [], [], [], []);
+  const pool = () => {
+    const fullCopy = JSON.parse(JSON.stringify(full));
+    fullCopy.plotPoints[1].draft = ""; // a scene with no draft
+    return [fullCopy, empty, longTitle];
+  };
+  const workspaces = [null, pool(), pool(), [], []]; // users 0,3,4 empty
+  const u = userParam();
+  const checkSuggestions = [
+    { character: "nessa", text: "Nessa shouts an argument across the market square.", expect: "out-of-character" },
+    { character: "nessa", text: "Nessa quietly copies the letter before anyone sees it.", expect: "in-character" },
+    { character: "tam", text: "Tam makes a joke while the town argues about the fire.", expect: "tension" },
+    { character: "tam", text: "Tam stands in front of the door so no one can leave.", expect: "in-character" }
+  ];
+  function checkCharacter(opts) {
+    return new Promise(res => setTimeout(() => {
+      const c = (opts && opts.character) || null;
+      const text = String((opts && opts.text) || "");
+      if (!c) return res({ verdict: "unsure", reasons: ["No character selected."], consider: [] });
+      const hay = text.toLowerCase();
+      const neverWords = ["shout", "yell", "scream", "raise her voice", "leave", "abandon", "betray"];
+      const reasons = [], consider = [];
+      if (c.never && neverWords.some(w => hay.includes(w))) {
+        return res({ verdict: "out-of-character", reasons: ["This crosses something " + c.name + " would never do (" + c.never + ").", "Under pressure " + c.name + " typically: " + (c.pressure || "reacts in character-specific ways") + "."], consider: ["Would anyone witness it?", "What would make " + c.name + " break this line?"] });
+      }
+      const traitHit = (c.traits || []).some(t => hay.includes(t.toLowerCase()));
+      if (traitHit) return res({ verdict: "in-character", reasons: ["It matches " + c.name + "'s known traits and voice.", c.voice ? "Voice on file: " + c.voice : ""].filter(Boolean), consider: ["Does the stakes justify it yet?"] });
+      consider.push("What does " + c.name + " want right now?");
+      if (c.fear) consider.push("Does it touch the fear: " + c.fear + "?");
+      consider.push("How would it land with: " + ((c.relationships || []).map(r => r.to).join(", ") || "the cast") + "?");
+      res({ verdict: "unsure", reasons: ["Not enough signal either way — this is a real crossroads moment."], consider });
+    }, 1000));
+  }
+  const api = {
+    get user() { return u; },
+    account: u === 1 || u === 2 ? { name: "Mike Writer", email: "mike@example.com" } : null,
+    storageKey: "story-time-v2",
+    checkCharacter, checkSuggestions,
+    workspace: null,
+    workspaceFor(n) { return workspaces[n] ? JSON.parse(JSON.stringify(workspaces[n])) : []; }
+  };
+  api.workspace = u === 1 || u === 2 ? api.workspaceFor(1) : [];
+  return api;
+}
+const DATA = (typeof window !== "undefined" && window.DEMO_DATA) || (window.DEMO_DATA = makeFallbackData());
+
+/* ============ storage / state ============ */
+const Store = {
+  key: () => (DATA.storageKey || "story-time-v2") + ":user" + DATA.user,
+  load() {
+    try {
+      const saved = localStorage.getItem(this.key());
+      if (saved) return JSON.parse(saved);
+    } catch (e) { console.warn("load failed", e); }
+    return JSON.parse(JSON.stringify(DATA.workspace || []));
+  },
+  save(stories) { try { localStorage.setItem(this.key(), JSON.stringify(stories)); } catch (e) {} }
+};
+const State = {
+  stories: [],
+  user: null,
+  init() {
+    if (/[?&]reset\b/.test(location.search)) { try { localStorage.removeItem(Store.key()); } catch (e) {} }
+    this.user = DATA.account || null;
+    this.stories = Store.load();
+    this.save();
+  },
+  save() { Store.save(this.stories); },
+  story(id) { return this.stories.find(s => s.id === id); }
+};
+
+/* ============ router ============ */
+const Router = {
+  routes: [],
+  parse() {
+    const h = location.hash.replace(/^#/, "") || "/";
+    // drop the "story" prefix and any ?query so segments are clean
+    let seg = h.split("/").filter(Boolean).map(decodeURIComponent).map(s => s.split("?")[0]);
+    if (seg[0] === "story") seg = seg.slice(1);
+    return seg; // [], [storyId], [storyId,'plot'], [storyId,'plot',ppId], ...
+  },
+  go(path) { location.hash = path; },
+  start(onRoute) { this.onRoute = onRoute; addEventListener("hashchange", () => this.render()); this.render(); },
+  render() { this.onRoute(this.parse()); }
+};
+
+/* ============ shared view bits ============ */
+function crumbs(parts, storyTitle) {
+  const nav = $("#crumbs"); nav.innerHTML = "";
+  nav.append(el("button", { onclick: () => Router.go("/") }, "Stories"));
+  const labels = [];
+  if (parts[0]) labels.push([storyTitle, "story/" + parts[0] + "/plot"]);
+  if (parts[1] === "plot") labels.push(["Plot", "story/" + parts[0] + "/plot"]);
+  if (parts[1] === "plot" && parts[2]) {
+    const s = State.story(parts[0]); const pp = s && s.plotPoints.find(p => p.id === parts[2]);
+    labels.push([pp ? pp.title : "Scene", null]);
+  }
+  if (parts[1] === "characters") labels.push(["Characters", "story/" + parts[0] + "/characters"]);
+  if (parts[1] === "characters" && parts[2]) labels.push(["Character", null]);
+  if (parts[1] === "ideas") labels.push(["Ideas", "story/" + parts[0] + "/ideas"]);
+  if (parts[1] === "check") labels.push(["Would they?", "story/" + parts[0] + "/check"]);
+  labels.forEach(([txt, path], i) => {
+    nav.append(el("span", { class: "sep", html: "›" }));
+    if (path) nav.append(el("button", { onclick: () => Router.go("#/" + path) }, txt));
+    else nav.append(el("span", { class: "here" }, txt.length > 40 ? txt.slice(0, 40) + "…" : txt));
+  });
+}
+
+/* ============ views ============ */
+const Views = {};
+
+Views.home = (view) => {
+  view.innerHTML = "";
+  view.append(el("h1", { style: "font-family:var(--serif);font-size:1.4rem;margin:4px 0 14px" }, "Your stories"));
+  if (State.user) view.append(el("p", { style: "color:var(--ink-soft);margin:0 0 14px" }, "Signed in as " + State.user.name + " (" + State.user.email + ")"));
+  const list = el("div", { style: "display:flex;flex-direction:column;gap:10px" });
+  State.stories.forEach(s => {
+    const counts = [
+      s.plotPoints.length + " plot points", s.characters.length + " characters", (s.ideas || []).length + " ideas"
+    ].join(" · ");
+    const card = el("div", { class: "card", style: "display:flex;align-items:center;gap:10px;cursor:pointer" });
+    const open = el("button", {
+      class: "ghost", style: "flex:1;text-align:left;background:none;border:none;min-height:var(--tap)",
+      onclick: () => Router.go("#/story/" + s.id + "/plot")
+    }, el("strong", { style: "display:block;font-family:var(--serif);font-size:1.05rem" }, s.title), el("span", { style: "color:var(--ink-soft);font-size:.85rem" }, counts));
+    card.append(open);
+    card.append(el("button", { class: "btn small ghost", onclick: () => startRename(card, s) }, "Rename"));
+    const del = el("button", { class: "btn small danger", onclick: (ev) => {
+      if (del.dataset.armed) {
+        const idx = State.stories.indexOf(s);
+        State.stories.splice(idx, 1); State.save();
+        toast("Deleted “" + s.title + "”", () => { State.stories.splice(idx, 0, s); State.save(); Router.render(); });
+        Router.render();
+      } else { del.dataset.armed = "1"; del.textContent = "Sure?"; del.classList.add("armed"); setTimeout(() => { delete del.dataset.armed; del.textContent = "Delete"; del.classList.remove("armed"); }, 3500); }
+    } }, "Delete");
+    card.append(del);
+    list.append(card);
+  });
+  if (!State.stories.length) list.append(el("p", { class: "empty" }, "Nothing here yet. Start your first story."));
+  view.append(list);
+  view.append(el("div", { style: "margin-top:16px;display:flex;gap:8px" },
+    el("button", { class: "btn primary", onclick: () => {
+      const s = { id: uid(), title: "Untitled story", characters: [], plotPoints: [], links: [], ideas: [], checks: [] };
+      State.stories.push(s); State.save(); Router.go("#/story/" + s.id + "/plot");
+    } }, "＋ New story")));
+};
+
+function startRename(card, s) {
+  const input = el("input", { value: s.title, style: "flex:1;font-size:16px" });
+  card.innerHTML = "";
+  const done = () => { s.title = input.value.trim() || "Untitled story"; State.save(); Router.render(); };
+  input.addEventListener("keydown", e => { if (e.key === "Enter") done(); if (e.key === "Escape") Router.render(); });
+  card.append(input, el("button", { class: "btn primary small", onclick: done }, "Save"), el("button", { class: "btn ghost small", onclick: () => Router.render() }, "Cancel"));
+  input.focus(); input.select();
+}
+
+/* ============ plot view ============ */
+Views.plot = (view, storyId) => {
+  const s = State.story(storyId);
+  if (!s) return Router.go("/");
+  view.innerHTML = "";
+  const head = el("div", { style: "display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px" },
+    el("h1", { style: "font-family:var(--serif);font-size:1.3rem;margin:0;flex:1;min-width:0" }, s.title),
+    el("button", { class: "btn small ghost", onclick: () => startRenameStory(view, s) }, "Rename story"));
+  view.append(head);
+  const tabs = el("nav", { style: "display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap" });
+  const tab = (label, path, active) => el("button", {
+    class: "btn small" + (active ? " primary" : ""), onclick: () => Router.go("#/story/" + storyId + "/" + path)
+  }, label);
+  tabs.append(tab("Plot", "plot", true), tab("Characters", "characters", false), tab("Ideas", "ideas", false), tab("Would they?", "check", false));
+  view.append(tabs);
+
+  const branchWrap = el("div", { class: "card", style: "margin-bottom:14px" });
+  const branchSel = el("select", { style: "width:100%" });
+  branchSel.append(el("option", { value: "" }, "Main story"));
+  (s.branches || []).forEach(b => branchSel.append(el("option", { value: b.id }, "What if: " + b.name)));
+  const branchNote = el("p", { style: "color:var(--ink-soft);font-size:.85rem;margin:8px 0 0" });
+  branchSel.addEventListener("change", () => {
+    State._branch = branchSel.value || null;
+    branchNote.textContent = branchSel.value ? "Viewing a what-if branch. The main story is untouched." : "";
+    Views.plot(view, storyId);
+  });
+  branchWrap.append(el("label", { class: "sr-only", for: "branchSel" }, "Branch"), branchSel,
+    el("button", { class: "btn small", style: "margin-top:8px", onclick: () => {
+      const name = "Branch " + ((s.branches || []).length + 1);
+      s.branches = s.branches || []; s.branches.push({ id: uid(), name }); State.save(); Router.render();
+    } }, "＋ New what-if branch"));
+  view.append(branchWrap);
+
+  const activeBranch = State._branch ? (s.branches || []).find(b => b.id === State._branch) : null;
+  const list = el("div", { style: "display:flex;flex-direction:column;gap:10px" });
+  const pps = activeBranch ? (s.branchPoints = s.branchPoints || {}) : null;
+  const points = activeBranch ? ((s.branchPoints && s.branchPoints[activeBranch.id]) || []) : s.plotPoints;
+  const saveBranch = () => { State.save(); Router.render(); };
+
+  if (!points.length) list.append(el("p", { class: "empty" }, activeBranch ? "This branch is empty — add points to explore the what-if." : "No plot points yet. The story starts with one."));
+  points.forEach((pp, i) => {
+    const row = el("div", { class: "card", style: "display:flex;gap:8px;align-items:center" });
+    const main = el("button", {
+      style: "flex:1;text-align:left;background:none;border:none;min-height:var(--tap);padding:4px",
+      onclick: () => Router.go("#/story/" + storyId + "/plot/" + pp.id)
+    }, el("strong", { style: "display:block" }, pp.title),
+      el("span", { style: "color:var(--ink-soft);font-size:.85rem" }, pp.draft ? (pp.draft.trim() ? pp.draft.trim().split(/\s+/).length + " words drafted" : "no draft yet") : "no draft yet"));
+    row.append(main);
+    const up = el("button", { class: "btn small ghost", disabled: i === 0 ? "" : null, title: "Move up", "aria-label": "Move up", onclick: () => { points.splice(i - 1, 0, points.splice(i, 1)[0]); saveBranch(); } }, "↑");
+    const down = el("button", { class: "btn small ghost", disabled: i === points.length - 1 ? "" : null, title: "Move down", "aria-label": "Move down", onclick: () => { points.splice(i + 1, 0, points.splice(i, 1)[0]); saveBranch(); } }, "↓");
+    const del = el("button", { class: "btn small danger", onclick: () => {
+      if (del.dataset.armed) {
+        const at = points.indexOf(pp); points.splice(at, 1);
+        s.links = s.links.filter(l => l.from !== pp.id && l.to !== pp.id);
+        State.save();
+        toast("Removed “" + pp.title + "”", () => { points.splice(at, 0, pp); State.save(); Router.render(); });
+        Router.render();
+      } else { del.dataset.armed = "1"; del.textContent = "Sure?"; del.classList.add("armed"); setTimeout(() => { delete del.dataset.armed; del.textContent = "Delete"; del.classList.remove("armed"); }, 3500); }
+    } }, "Delete");
+    row.append(up, down, del);
+    // shows what leads to what
+    const inbound = s.links.filter(l => l.to === pp.id).length, outbound = s.links.filter(l => l.from === pp.id).length;
+    if (inbound || outbound) row.prepend(el("span", { class: "tag", title: inbound + " lead here, " + outbound + " lead away" }, "↔ " + outbound + "→"));
+    list.append(row);
+  });
+  view.append(list);
+  view.append(el("div", { style: "margin-top:14px" }, el("button", { class: "btn primary", onclick: () => {
+    const pp = { id: uid(), title: "New plot point", summary: "", draft: "" };
+    points.push(pp); State.save(); Router.go("#/story/" + storyId + "/plot/" + pp.id);
+  } }, "＋ Add plot point")));
+};
+
+function startRenameStory(view, s) {
+  const input = el("input", { value: s.title, style: "font-size:16px;width:60%" });
+  const done = () => { s.title = input.value.trim() || "Untitled story"; State.save(); Router.render(); };
+  input.addEventListener("keydown", e => { if (e.key === "Enter") done(); if (e.key === "Escape") Router.render(); });
+  const wrap = el("div", { style: "display:flex;gap:8px;margin-bottom:10px" }, input,
+    el("button", { class: "btn primary small", onclick: done }, "Save"),
+    el("button", { class: "btn ghost small", onclick: () => Router.render() }, "Cancel"));
+  view.prepend(wrap); input.focus(); input.select();
+}
+
+/* ============ scene writer (one plot point) ============ */
+Views.scene = (view, storyId, ppId) => {
+  const s = State.story(storyId);
+  if (!s) return Router.go("/");
+  const all = s.plotPoints.concat((s.branches || []).reduce((acc, b) => acc.concat((s.branchPoints && s.branchPoints[b.id]) || []), []));
+  const pp = all.find(p => p.id === ppId);
+  if (!pp) return Router.go("#/story/" + storyId + "/plot");
+  view.innerHTML = "";
+  const titleIn = el("input", { value: pp.title, "aria-label": "Plot point title", style: "font-size:16px;font-family:var(--serif);font-weight:700;width:100%;padding:10px;border:none;background:none" });
+  let saveT;
+  const save = () => { clearTimeout(saveT); saveT = setTimeout(() => { State.save(); status.textContent = "Saved ✓"; setTimeout(() => { if (status.textContent === "Saved ✓") status.textContent = ""; }, 1500); }, 400); };
+  titleIn.addEventListener("input", () => { pp.title = titleIn.value; save(); });
+  const status = el("span", { style: "color:var(--good);font-size:.85rem;min-width:70px;text-align:right", role: "status" });
+  view.append(el("div", { style: "display:flex;align-items:center;gap:8px" }, titleIn, status));
+
+  const sumIn = el("textarea", { placeholder: "What happens, in one line or a paragraph…", style: "width:100%;min-height:56px;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--paper)" });
+  sumIn.value = pp.summary || "";
+  sumIn.addEventListener("input", () => { pp.summary = sumIn.value; save(); });
+  view.append(el("div", { class: "field", style: "margin-top:6px" }, el("label", {}, "Plot point"), sumIn));
+
+  // characters close at hand
+  if (s.characters.length) {
+    const cheat = el("details", { style: "margin:6px 0 10px" });
+    cheat.append(el("summary", { class: "btn small", style: "cursor:pointer" }, "Characters in this scene"));
+    const list = el("div", { style: "display:flex;flex-direction:column;gap:8px;margin-top:8px" });
+    s.characters.forEach(c => list.append(el("div", { class: "card", style: "padding:10px;font-size:.9rem" },
+      el("strong", {}, c.name + (c.role ? " — " + c.role : "")),
+      el("div", {}, [c.want && "Wants: " + c.want, c.fear && "Fears: " + c.fear, c.never && "Never: " + c.never].filter(Boolean).join(" · ") || "No details yet."))));
+    cheat.append(list);
+    view.append(cheat);
+  }
+
+  const draft = el("textarea", {
+    placeholder: "Write the scene…",
+    style: "width:100%;min-height:220px;font-family:var(--serif);font-size:16px;line-height:1.6;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--card)"
+  });
+  draft.value = pp.draft || "";
+  const wc = el("div", { style: "color:var(--ink-soft);font-size:.85rem;text-align:right;margin-top:4px", role: "status" });
+  const count = () => { const t = draft.value.trim(); wc.textContent = (t ? t.split(/\s+/).length : 0) + " words"; };
+  draft.addEventListener("input", () => { pp.draft = draft.value; count(); save(); });
+  view.append(el("div", { class: "field" }, el("label", {}, "Draft"), draft, wc));
+  count();
+
+  // links: what leads here / away
+  const linkBox = el("div", { style: "margin-top:10px;display:flex;flex-direction:column;gap:8px" });
+  const renderLinks = () => {
+    linkBox.innerHTML = "";
+    s.links.forEach(l => {
+      const from = all.find(p => p.id === l.from), to = all.find(p => p.id === l.to);
+      if (l.from !== pp.id && l.to !== pp.id) return;
+      const row = el("div", { style: "display:flex;gap:8px;align-items:center;font-size:.9rem" });
+      row.append(el("span", { style: "flex:1" }, (l.from === pp.id ? "This leads to " : "Leads here from ") + (from && l.from === pp.id ? to.title : from ? from.title : "?")));
+      row.append(el("button", { class: "btn small danger", onclick: () => {
+        const at = s.links.indexOf(l); s.links.splice(at, 1); State.save(); renderLinks();
+        toast("Link removed", () => { s.links.splice(at, 0, l); State.save(); renderLinks(); });
+      } }, "Remove"));
+      linkBox.append(row);
+    });
+  };
+  const linkSel = el("select", { "aria-label": "Link to plot point" });
+  linkSel.append(el("option", { value: "" }, "Link to…"));
+  all.filter(p => p.id !== pp.id).forEach(p => linkSel.append(el("option", { value: p.id }, p.title)));
+  const addLink = (dir) => {
+    const other = linkSel.value; if (!other) return;
+    s.links.push(dir === "out" ? { from: pp.id, to: other } : { from: other, to: pp.id });
+    State.save(); linkSel.value = ""; renderLinks();
+  };
+  renderLinks();
+  view.append(linkBox);
+  view.append(el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:6px" }, linkSel,
+    el("button", { class: "btn small", onclick: () => addLink("out") }, "This leads to →"),
+    el("button", { class: "btn small", onclick: () => addLink("in") }, "← Leads here")));
+  titleIn.focus();
+};
+
+/* ============ characters ============ */
+Views.characters = (view, storyId) => {
+  const s = State.story(storyId);
+  if (!s) return Router.go("/");
+  view.innerHTML = "";
+  const head = el("h1", { style: "font-family:var(--serif);font-size:1.3rem;margin:4px 0 12px" }, s.title + " — characters");
+  view.append(head);
+  const list = el("div", { style: "display:flex;flex-direction:column;gap:10px" });
+  s.characters.forEach(c => {
+    const row = el("div", { class: "card", style: "display:flex;gap:8px;align-items:center" });
+    row.append(el("button", { class: "ghost", style: "flex:1;text-align:left;background:none;border:none;min-height:var(--tap)", onclick: () => Router.go("#/story/" + storyId + "/characters/" + c.id) },
+      el("strong", {}, c.name || "Unnamed"),
+      el("div", { style: "color:var(--ink-soft);font-size:.85rem" }, (c.role ? c.role + " · " : "") + ((c.traits || []).slice(0, 3).join(", ") || "no traits yet"))));
+    const del = el("button", { class: "btn small danger", onclick: () => {
+      if (del.dataset.armed) {
+        const at = s.characters.indexOf(c); s.characters.splice(at, 1);
+        s.checks = (s.checks || []).filter(ch => ch.characterId !== c.id);
+        State.save();
+        toast("Deleted " + (c.name || "character"), () => { s.characters.splice(at, 0, c); State.save(); Router.render(); });
+        Router.render();
+      } else { del.dataset.armed = "1"; del.textContent = "Sure?"; del.classList.add("armed"); setTimeout(() => { delete del.dataset.armed; del.textContent = "Delete"; del.classList.remove("armed"); }, 3500); }
+    } }, "Delete");
+    row.append(el("button", { class: "btn small ghost", onclick: () => Router.go("#/story/" + storyId + "/characters/" + c.id) }, "Open"), del);
+    list.append(row);
+  });
+  if (!s.characters.length) list.append(el("p", { class: "empty" }, "No characters yet. Craft one — a want and a fear is enough to start."));
+  view.append(list);
+  view.append(el("div", { style: "margin-top:14px" }, el("button", { class: "btn primary", onclick: () => {
+    const c = { id: uid(), name: "", role: "", want: "", fear: "", voice: "", pressure: "", never: "", arc: "", traits: [], relationships: [] };
+    s.characters.push(c); State.save(); Router.go("#/story/" + storyId + "/characters/" + c.id);
+  } }, "＋ Craft a character")));
+};
+
+Views.character = (view, storyId, charId) => {
+  const s = State.story(storyId);
+  if (!s) return Router.go("/");
+  const c = s.characters.find(x => x.id === charId);
+  if (!c) return Router.go("#/story/" + storyId + "/characters");
+  view.innerHTML = "";
+  let saveT;
+  const save = () => { clearTimeout(saveT); saveT = setTimeout(() => State.save(), 400); };
+  const field = (label, key, ph, big) => {
+    const inp = el(big ? "textarea" : "input", { value: c[key] || "", placeholder: ph || "", "aria-label": label, style: big ? "width:100%;min-height:64px;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--paper)" : "width:100%;font-size:16px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--paper)" });
+    inp.addEventListener("input", () => { c[key] = inp.value; save(); });
+    view.append(el("div", { class: "field" }, el("label", {}, label), inp));
+  };
+  field("Name", "name", "Who are they?");
+  field("Role", "role", "Their place in the story");
+  field("Traits", "traits", "comma, separated, list");
+  field("Wants", "want", "What do they want, badly?");
+  field("Fears", "fear", "What do they fear?");
+  field("How they talk", "voice", "Rhythm, words, tics");
+  field("Under pressure", "pressure", "What happens when it goes wrong?");
+  field("Would never", "never", "The line they don't cross");
+  field("Arc", "arc", "How they change by the end");
+  // traits chips live-edit from the comma field
+  const traitsIn = $$(".field input", view)[2];
+  traitsIn.addEventListener("change", () => { c.traits = traitsIn.value.split(",").map(t => t.trim()).filter(Boolean); save(); });
+  // relationships
+  view.append(el("div", { class: "field" }, el("label", {}, "Relationships"), el("div", { id: "relList" }, "")));
+  const relList = $("#relList", view);
+  const renderRels = () => {
+    relList.innerHTML = "";
+    (c.relationships || []).forEach((r, i) => {
+      const row = el("div", { style: "display:flex;gap:8px;margin-bottom:6px" });
+      row.append(el("input", { value: r.to, placeholder: "to whom", "aria-label": "Relationship to", style: "flex:1;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:10px", oninput: e => { r.to = e.target.value; save(); } }),
+        el("input", { value: r.note, placeholder: "what kind", "aria-label": "Relationship note", style: "flex:1;font-size:16px;padding:10px;border:1px solid var(--line);border-radius:10px", oninput: e => { r.note = e.target.value; save(); } }),
+        el("button", { class: "btn small danger", onclick: () => { c.relationships.splice(i, 1); save(); renderRels(); } }, "×"));
+      relList.append(row);
+    });
+  };
+  renderRels();
+  view.querySelector(".field").append(el("button", { class: "btn small", onclick: () => { c.relationships = c.relationships || []; c.relationships.push({ to: "", note: "" }); save(); renderRels(); } }, "＋ Add relationship"));
+  // journey + actions
+  view.append(el("div", { style: "display:flex;gap:8px;flex-wrap:wrap;margin-top:8px" },
+    el("button", { class: "btn", onclick: () => Router.go("#/story/" + storyId + "/characters/" + c.id + "/journey") }, "Follow their journey"),
+    el("button", { class: "btn", onclick: () => Router.go("#/story/" + storyId + "/check?char=" + c.id) }, "Would they really…?")));
+};
+
+/* ============ character journey ============ */
+Views.journey = (view, storyId, charId) => {
+  const s = State.story(storyId);
+  if (!s) return Router.go("/");
+  const c = s.characters.find(x => x.id === charId);
+  if (!c) return Router.go("#/story/" + storyId + "/characters");
+  view.innerHTML = "";
+  view.append(el("h1", { style: "font-family:var(--serif);font-size:1.3rem;margin:4px 0 12px" }, c.name + " through the story"));
+  const list = el("div", { style: "display:flex;flex-direction:column;gap:10px" });
+  const all = s.plotPoints.concat((s.branches || []).reduce((acc, b) => acc.concat((s.branchPoints && s.branchPoints[b.id]) || []), []));
+  let seen = false;
+  all.forEach(pp => {
+    const draft = pp.draft || "";
+    const mentions = draft && draft.toLowerCase().includes((c.name || "").toLowerCase().split(" ")[0]);
+    const row = el("div", { class: "card", style: mentions ? "border-color:var(--accent)" : "" });
+    row.append(el("button", { class: "ghost", style: "background:none;border:none;text-align:left;min-height:var(--tap);width:100%", onclick: () => Router.go("#/story/" + storyId + "/plot/" + pp.id) },
+      el("strong", {}, pp.title), mentions ? el("span", { class: "tag", style: "margin-left:8px" }, "in scene") : el("span", { style: "color:var(--ink-faint);font-size:.85rem;margin-left:8px" }, c.name ? "" : "no name")));
+    if (mentions && draft) row.append(el("p", { style: "font-family:var(--serif);color:var(--ink-soft);font-size:.9rem;margin:6px 0 0", html: esc(draft.trim().split(/\s+/).slice(0, 40).join(" ")) + "…" }));
+    list.append(row);
+  });
+  if (!all.length) list.append(el("p", { class: "empty" }, "No scenes yet. Their journey starts with the first plot point."));
+  view.append(list);
+  view.append(el("div", { style: "margin-top:14px;display:flex;gap:8px" },
+    el("button", { class: "btn ghost", onclick: () => history.back() }, "← Back"),
+    el("div", { class: "card", style: "flex:1;font-family:var(--serif);font-size:.95rem" }, el("strong", {}, "Arc: "), c.arc || "not written yet")));
+};
+
+/* ============ ideas ============ */
+Views.ideas = (view, storyId) => {
+  const s = State.story(storyId);
+  if (!s) return Router.go("/");
+  view.innerHTML = "";
+  view.append(el("h1", { style: "font-family:var(--serif);font-size:1.3rem;margin:4px 0 12px" }, "Ideas for " + s.title));
+  const catchIn = el("input", { placeholder: "Catch an idea in seconds…", "aria-label": "New idea", style: "flex:1;font-size:16px;padding:12px;border:1px solid var(--line);border-radius:12px" });
+  const catchRow = el("div", { style: "display:flex;gap:8px;margin-bottom:14px" }, catchIn,
+    el("button", { class: "btn primary", onclick: () => {
+      const text = catchIn.value.trim(); if (!text) return;
+      s.ideas = s.ideas || []; s.ideas.unshift({ id: uid(), text, story: "", charId: null, converted: false, at: Date.now() });
+      State.save(); catchIn.value = ""; Router.render();
+    } }, "Catch"));
+  catchIn.addEventListener("keydown", e => { if (e.key === "Enter") catchRow.querySelector(".btn").click(); });
+  view.append(catchRow);
+  const ideas = s.ideas || [];
+  if (!ideas.length) view.append(el("p", { class: "empty" }, "No ideas yet. Ideas arrive at bad moments — catch the first one fast, sort it later."));
+  const list = el("div", { style: "display:flex;flex-direction:column;gap:8px" });
+  ideas.forEach(idea => {
+    const row = el("div", { class: "card", style: idea.converted ? "opacity:.65" : "" });
+    const textIn = el("input", { value: idea.text, "aria-label": "Idea text", style: "width:100%;font-size:16px;padding:10px;border:none;background:none" });
+    textIn.addEventListener("change", () => { idea.text = textIn.value; State.save(); });
+    row.append(textIn);
+    const controls = el("div", { style: "display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px" });
+    if (s.characters.length) {
+      const who = el("select", { "aria-label": "Who is this about?", style: "font-size:16px;padding:8px;border:1px solid var(--line);border-radius:10px" });
+      who.append(el("option", { value: "" }, "Who's this about?"));
+      s.characters.forEach(c => who.append(el("option", { value: c.id, selected: idea.charId === c.id ? "" : null }, c.name || "Unnamed")));
+      who.value = idea.charId || "";
+      who.addEventListener("change", () => { idea.charId = who.value || null; State.save(); });
+      controls.append(who);
+    }
+    if (!idea.converted) {
+      controls.append(el("button", { class: "btn small primary", onclick: () => {
+        const pp = { id: uid(), title: idea.text.slice(0, 80), summary: idea.text, draft: "" };
+        s.plotPoints.push(pp); idea.converted = true; State.save();
+        toast("Turned into a plot point", () => {
+          idea.converted = false;
+          const at = s.plotPoints.indexOf(pp); if (at >= 0) s.plotPoints.splice(at, 1);
+          State.save(); Router.render();
+        });
+        Router.go("#/story/" + storyId + "/plot/" + pp.id);
+      } }, "Make a plot point"));
+    } else {
+      controls.append(el("span", { class: "tag" }, "now a plot point"));
+      controls.append(el("button", { class: "btn small ghost", onclick: () => Router.go("#/story/" + storyId + "/plot/" + (s.plotPoints.find(p => p.title === idea.text.slice(0, 80)) || {}).id) }, "Open it"));
+    }
+    const del = el("button", { class: "btn small danger", onclick: () => {
+      if (del.dataset.armed) {
+        const at = ideas.indexOf(idea); ideas.splice(at, 1); State.save();
+        toast("Idea discarded", () => { ideas.splice(at, 0, idea); State.save(); Router.render(); });
+        Router.render();
+      } else { del.dataset.armed = "1"; del.textContent = "Sure?"; del.classList.add("armed"); setTimeout(() => { delete del.dataset.armed; del.textContent = "Delete"; del.classList.remove("armed"); }, 3500); }
+    } }, "Delete");
+    controls.append(del);
+    row.append(controls);
+    list.append(row);
+  });
+  view.append(list);
+};
+
+/* ============ would they really do that? ============ */
+Views.check = (view, storyId) => {
+  const s = State.story(storyId);
+  if (!s) return Router.go("/");
+  view.innerHTML = "";
+  view.append(el("h1", { style: "font-family:var(--serif);font-size:1.3rem;margin:4px 0 12px" }, "Would they really do that?"));
+  const charSel = el("select", { "aria-label": "Character", style: "width:100%;font-size:16px;padding:12px;border:1px solid var(--line);border-radius:10px;margin-bottom:10px" });
+  charSel.append(el("option", { value: "" }, "Pick a character…"));
+  s.characters.forEach(c => charSel.append(el("option", { value: c.id }, c.name || "Unnamed")));
+  const pre = new URLSearchParams(location.hash.split("?")[1] || "").get("char");
+  if (pre) charSel.value = pre;
+  const textIn = el("textarea", { placeholder: "Describe what they do or say…", "aria-label": "What would they do?", style: "width:100%;min-height:80px;font-size:16px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--paper)" });
+  const sceneSel = el("select", { "aria-label": "Optional scene", style: "width:100%;font-size:16px;padding:12px;border:1px solid var(--line);border-radius:10px;margin-top:10px" });
+  sceneSel.append(el("option", { value: "" }, "No particular scene"));
+  s.plotPoints.forEach(p => sceneSel.append(el("option", { value: p.id }, p.title)));
+  const result = el("div", { style: "margin-top:12px" });
+  const ask = el("button", { class: "btn primary", style: "width:100%", onclick: () => {
+    const c = s.characters.find(x => x.id === charSel.value);
+    if (!c) { toast("Pick a character first"); return; }
+    const text = textIn.value.trim(); if (!text) { toast("Describe what they do first"); return; }
+    result.innerHTML = "";
+    const wait = el("div", { class: "card", style: "text-align:center;color:var(--ink-soft)" }, "Thinking as " + (c.name || "them") + "…");
+    result.append(wait);
+    DATA.checkCharacter({ character: c, text }).then(res => {
+      wait.remove();
+      const box = el("div", { class: "card", style: "border-left:6px solid " + ({ "in-character": "var(--good)", tension: "var(--warn)", "out-of-character": "var(--bad)", unsure: "var(--unk)" }[res.verdict] || "var(--unk)") });
+      box.append(el("div", {}, el("span", { class: "vtag " + res.verdict }, res.verdict), " ", el("strong", {}, " — " + (c.name || "the character"))));
+      if (res.reasons && res.reasons.length) box.append(el("ul", { style: "margin:8px 0;padding-left:20px" }, ...res.reasons.filter(Boolean).map(r => el("li", {}, r))));
+      if (res.consider && res.consider.length) {
+        box.append(el("p", { style: "font-weight:700;margin:8px 0 4px" }, "Things to weigh"));
+        box.append(el("ul", { style: "margin:0;padding-left:20px;color:var(--ink-soft)" }, ...res.consider.map(r => el("li", {}, r))));
+      }
+      const keep = el("button", { class: "btn small", onclick: () => {
+        s.checks = s.checks || [];
+        s.checks.push({ id: uid(), characterId: c.id, text, verdict: res.verdict, sceneId: sceneSel.value || null, at: Date.now() });
+        State.save(); keep.remove(); toast("Check kept");
+      } }, "Keep this check");
+      const disagree = el("button", { class: "btn small ghost", onclick: () => {
+        toast("Noted — the writer knows " + (c.name || "them") + " better"); keep.remove();
+      } }, "Disagree");
+      box.append(el("div", { style: "display:flex;gap:8px;margin-top:10px;flex-wrap:wrap" }, keep, disagree));
+      result.append(box);
+      // surface flagged checks on the plot list
+    });
+  } }, "Ask");
+  view.append(el("div", { class: "field" }, el("label", {}, "Character"), charSel, el("label", {}, "What happens?"), textIn, el("label", {}, "Scene (optional)"), sceneSel, ask), result);
+  const kept = s.checks || [];
+  if (kept.length) {
+    view.append(el("h2", { style: "font-size:1rem;margin:18px 0 8px" }, "Kept checks"));
+    const kl = el("div", { style: "display:flex;flex-direction:column;gap:8px" });
+    kept.forEach(ck => {
+      const c = s.characters.find(x => x.id === ck.characterId);
+      const row = el("div", { class: "card", style: "display:flex;gap:8px;align-items:center" });
+      row.append(el("span", { class: "vtag " + ck.verdict }, ck.verdict),
+        el("span", { style: "flex:1;min-width:0;font-size:.9rem" }, (c ? c.name : "?") + ": " + ck.text.slice(0, 80)),
+        el("button", { class: "btn small danger", onclick: () => {
+          const at = s.checks.indexOf(ck); s.checks.splice(at, 1); State.save(); Router.render();
+          toast("Check discarded", () => { s.checks.splice(at, 0, ck); State.save(); Router.render(); });
+        } }, "×"));
+      kl.append(row);
+    });
+    view.append(kl);
+  }
+};
+
+/* ============ sign-in gate (pretend accounts) ============ */
+Views.signin = (view) => {
+  view.innerHTML = "";
+  const email = el("input", { type: "email", placeholder: "you@example.com", "aria-label": "Email", style: "width:100%;font-size:16px;padding:12px;border:1px solid var(--line);border-radius:10px" });
+  const pass = el("input", { type: "password", placeholder: "any password works", "aria-label": "Password", style: "width:100%;font-size:16px;padding:12px;border:1px solid var(--line);border-radius:10px" });
+  const err = el("p", { style: "color:var(--bad);font-size:.9rem;min-height:1.2em", role: "status" });
+  const signIn = () => {
+    if (!email.value.trim()) { err.textContent = "Any email works here — try one."; email.focus(); return; }
+    State.user = { name: email.value.trim().split("@")[0], email: email.value.trim() };
+    State.stories = DATA.workspaceFor(1);
+    State.save();
+    toast("Welcome back"); Router.go("/");
+  };
+  const newAccount = () => {
+    State.user = { name: "New Writer", email: email.value.trim() || "new@example.com" };
+    State.stories = DATA.workspaceFor(3);
+    State.save();
+    toast("A blank book. Catch your first idea below."); Router.go("/");
+  };
+  const looking = () => { State.user = { name: "Just looking", email: "" }; State.stories = State.stories || []; Router.go("/"); };
+  view.append(el("div", { style: "max-width:440px;margin:8vh auto 0;display:flex;flex-direction:column;gap:12px;padding:0 4px" },
+    el("h1", { style: "font-family:var(--serif);font-size:2rem;margin:0" }, "Story Time"),
+    el("p", { style: "color:var(--ink-soft);margin:0" }, "A writing tool for novels, made for short bursts. This is a demo: there are no real accounts and nothing leaves this device. Signing in opens the sample stories; creating an account starts a blank book."),
+    el("div", { class: "field" }, el("label", {}, "Email"), email),
+    el("div", { class: "field" }, el("label", {}, "Password"), pass), err,
+    el("button", { class: "btn primary", style: "width:100%", onclick: signIn }, "Sign in"),
+    el("button", { class: "btn", style: "width:100%", onclick: newAccount }, "Create an account instead"),
+    el("button", { class: "btn ghost", style: "width:100%", onclick: looking }, "Just looking")));
+  pass.addEventListener("keydown", e => { if (e.key === "Enter") signIn(); });
+  email.focus();
+};
+
+/* ============ boot / dispatch ============ */
+function route(segs) {
+  const view = $("#view");
+  if (!State.user) {
+    document.title = "Story Time — Welcome";
+    $("#crumbs").innerHTML = "";
+    $("#capture").hidden = true;
+    renderSidebar();
+    return Views.signin(view);
+  }
+  $("#capture").hidden = !segs.length;
+  if (!segs.length) {
+    document.title = "Story Time — Stories";
+    crumbs([]);
+    Views.home(view);
+  } else {
+    const s = State.story(segs[0]);
+    if (!s) return Router.go("/");
+    document.title = "Story Time — " + s.title;
+    crumbs(segs, s.title);
+    const sec = segs[1], sub = segs[2];
+    if (sec === "plot" && sub) Views.scene(view, segs[0], sub);
+    else if (sec === "plot") Views.plot(view, segs[0]);
+    else if (sec === "characters" && sub) {
+      if (sub === "journey") Views.journey(view, segs[0], segs[3]);
+      else Views.character(view, segs[0], sub);
+    } else if (sec === "characters") Views.characters(view, segs[0]);
+    else if (sec === "ideas") Views.ideas(view, segs[0]);
+    else if (sec === "check") Views.check(view, segs[0]);
+    else Views.plot(view, segs[0]);
+    // story-level quick capture bar on mobile
+    $("#capture").hidden = false;
+    $("#captureInput").value = "";
+  }
+  if (segs.length) {
+    $("#captureInput").placeholder = "Catch an idea…";
+  }
+  view.scrollTop = 0;
+}
+
+function renderSidebar() {
+  const sb = $("#sidebar"); sb.innerHTML = "";
+  sb.append(el("div", { style: "padding:16px 14px 8px;font-family:var(--serif);font-size:1.25rem;font-weight:700;color:var(--accent-deep)" }, "Story Time"));
+  if (State.user) sb.append(el("div", { style: "padding:0 14px 10px;color:var(--ink-soft);font-size:.85rem" }, State.user.name));
+  const list = el("nav", { style: "flex:1;overflow:auto;padding:0 8px 16px;display:flex;flex-direction:column;gap:2px", "aria-label": "Stories" });
+  const home = el("button", { style: "text-align:left;background:" + (location.hash === "#/" || location.hash === "" ? "var(--card)" : "none") + ";border:none;border-radius:10px;padding:10px 12px;min-height:var(--tap);font-weight:600", onclick: () => Router.go("/") }, "📚 All stories");
+  list.append(home);
+  State.stories.forEach(s => {
+    const b = el("button", { style: "text-align:left;background:" + (location.hash.startsWith("#/story/" + s.id) ? "var(--card)" : "none") + ";border:none;border-radius:10px;padding:10px 12px;min-height:var(--tap);color:var(--ink)", onclick: () => Router.go("#/story/" + s.id + "/plot") }, s.title, el("div", { style: "font-size:.78rem;color:var(--ink-faint)" }, s.plotPoints.length + " points · " + s.characters.length + " chars"));
+    list.append(b);
+  });
+  list.append(el("button", { style: "text-align:left;background:none;border:none;border-radius:10px;padding:10px 12px;min-height:var(--tap);color:var(--accent-deep);font-weight:700", onclick: () => {
+    const s = { id: uid(), title: "Untitled story", characters: [], plotPoints: [], links: [], ideas: [], checks: [], branches: [] };
+    State.stories.push(s); State.save(); Router.go("#/story/" + s.id + "/plot");
+  } }, "＋ New story"));
+  sb.append(list);
+}
+
+// global capture bar
+function wireCapture() {
+  const input = $("#captureInput"), go = $("#captureGo");
+  const save = () => {
+    const text = input.value.trim(); if (!text) return;
+    const seg = Router.parse(); const s = State.story(seg[0]);
+    if (!s) return;
+    s.ideas = s.ideas || []; s.ideas.unshift({ id: uid(), text, story: "", charId: null, converted: false, at: Date.now() });
+    State.save(); input.value = "";
+    toast("Idea caught", () => { const at = s.ideas.findIndex(i => i.text === text); if (at >= 0) { s.ideas.splice(at, 1); State.save(); } });
+  };
+  go.addEventListener("click", save);
+  input.addEventListener("keydown", e => { if (e.key === "Enter") save(); });
+  $("#homeBtn").addEventListener("click", () => Router.go("/"));
+}
+
+// desktop: no page scroll; view scrolls internally
+const styleDesk = document.createElement("style");
+styleDesk.textContent = "@media(min-width:900px){#view{overflow:auto}}";
+document.head.append(styleDesk);
+
+State.init();
+Router.start(route);
+wireCapture();
+addEventListener("hashchange", renderSidebar);
+renderSidebar();
+// initial sidebar highlight even without hash change
+if (!location.hash) { /* home already rendered by Router.start */ }
+</script>
+</body>
+</html>

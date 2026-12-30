@@ -21,14 +21,15 @@ import {
 } from "lucide-react";
 import packageJson from "../../package.json";
 import { AccountModal, type CloudSyncState } from "@/components/auth/AccountModal";
+import { BrainstormView, type FormulatePlotPayload } from "@/components/brainstorm/BrainstormView";
 import { CharacterCheckView } from "@/components/check/CharacterCheckView";
 import { CharacterCodexView } from "@/components/codex/CharacterCodexView";
 import { PlotFlowView } from "@/components/flow/PlotFlowView";
-import { IdeaSparksView } from "@/components/sparks/IdeaSparksView";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { Modal } from "@/components/ui/Modal";
 import { usePwaStatus } from "@/hooks/usePwaStatus";
 import { CHARACTER_COLORS } from "@/lib/constants";
+import { createEmptyEnneagram, createEmptyLookSpec } from "@/lib/enneagram";
 import { subscribeToAuthState, type AuthUserSummary } from "@/lib/firebase/auth";
 import { isFirebaseConfigured } from "@/lib/firebase/client";
 import {
@@ -43,6 +44,8 @@ import { countWords } from "@/lib/graph";
 import { createBlankStory, createInitialWorkspace } from "@/lib/starter-story";
 import { loadWorkspace, parseImportedWorkspace, saveWorkspace } from "@/lib/storage";
 import type {
+  BrainstormEdge,
+  BrainstormEdgeKind,
   CharacterCheckRecord,
   CharacterProfile,
   EdgeKind,
@@ -493,8 +496,13 @@ export function StoryWorkspace() {
       id,
       name: "New Character",
       role: "supporting",
+      gender: "",
       color,
       archetype: "",
+      enneagram: createEmptyEnneagram(),
+      lookSpec: createEmptyLookSpec(),
+      lookVersions: [],
+      activeLookVersionId: null,
       traits: [],
       temperament: "",
       coreDesire: "",
@@ -560,12 +568,13 @@ export function StoryWorkspace() {
     [updateActiveStory],
   );
 
-  // --- Idea Sparks ---
+  // --- Brainstorming Ideas & Connections ---
   const handleAddSpark = useCallback(
-    (spark: Omit<IdeaSpark, "id" | "promotedNodeId" | "createdAt">) => {
+    (spark: Omit<IdeaSpark, "id" | "promotedNodeId" | "createdAt">): string => {
+      const id = `spark-${crypto.randomUUID().slice(0, 8)}`;
       const entry: IdeaSpark = {
         ...spark,
-        id: `spark-${crypto.randomUUID().slice(0, 8)}`,
+        id,
         promotedNodeId: null,
         createdAt: new Date().toISOString(),
       };
@@ -573,20 +582,25 @@ export function StoryWorkspace() {
         ...story,
         sparks: [entry, ...story.sparks],
       }));
+      return id;
     },
     [updateActiveStory],
   );
 
   const handleQuickAddSpark = useCallback(
     (title: string) => {
+      const count = activeStory.sparks.length;
+      const col = count % 3;
+      const row = Math.floor(count / 3);
       handleAddSpark({
         title,
         body: "",
         category: "plot",
         characterIds: [],
+        position: { x: 80 + col * 320, y: 70 + row * 210 },
       });
     },
-    [handleAddSpark],
+    [activeStory.sparks.length, handleAddSpark],
   );
 
   const handleUpdateSpark = useCallback(
@@ -599,11 +613,71 @@ export function StoryWorkspace() {
     [updateActiveStory],
   );
 
+  const handleMoveSparks = useCallback(
+    (positions: Record<string, { x: number; y: number }>) => {
+      updateActiveStory((story) => ({
+        ...story,
+        sparks: story.sparks.map((s) =>
+          positions[s.id] ? { ...s, position: positions[s.id]! } : s,
+        ),
+      }));
+    },
+    [updateActiveStory],
+  );
+
   const handleDeleteSpark = useCallback(
     (sparkId: string) => {
       updateActiveStory((story) => ({
         ...story,
         sparks: story.sparks.filter((s) => s.id !== sparkId),
+        brainstormEdges: (story.brainstormEdges ?? []).filter(
+          (e) => e.source !== sparkId && e.target !== sparkId,
+        ),
+      }));
+    },
+    [updateActiveStory],
+  );
+
+  const handleAddBrainstormEdge = useCallback(
+    (source: string, target: string, kind: BrainstormEdgeKind = "leads_to", label = "") => {
+      updateActiveStory((story) => {
+        const existing = story.brainstormEdges ?? [];
+        const duplicate = existing.some(
+          (e) =>
+            (e.source === source && e.target === target) ||
+            (e.source === target && e.target === source),
+        );
+        if (duplicate) return story;
+        const edge: BrainstormEdge = {
+          id: `bedge-${crypto.randomUUID().slice(0, 8)}`,
+          source,
+          target,
+          kind,
+          label,
+        };
+        return { ...story, brainstormEdges: [...existing, edge] };
+      });
+    },
+    [updateActiveStory],
+  );
+
+  const handleUpdateBrainstormEdge = useCallback(
+    (edgeId: string, patch: Partial<BrainstormEdge>) => {
+      updateActiveStory((story) => ({
+        ...story,
+        brainstormEdges: (story.brainstormEdges ?? []).map((e) =>
+          e.id === edgeId ? { ...e, ...patch } : e,
+        ),
+      }));
+    },
+    [updateActiveStory],
+  );
+
+  const handleDeleteBrainstormEdge = useCallback(
+    (edgeId: string) => {
+      updateActiveStory((story) => ({
+        ...story,
+        brainstormEdges: (story.brainstormEdges ?? []).filter((e) => e.id !== edgeId),
       }));
     },
     [updateActiveStory],
@@ -625,6 +699,31 @@ export function StoryWorkspace() {
       setSelectedNodeId(newNodeId);
     },
     [activeStory.nodes, handleAddNode, handleUpdateSpark],
+  );
+
+  const handleFormulatePlotPoint = useCallback(
+    (payload: FormulatePlotPayload) => {
+      const maxX = activeStory.nodes.reduce((acc, n) => Math.max(acc, n.position.x), 80);
+      const newNodeId = handleAddNode({
+        title: payload.title,
+        beatType: payload.beatType,
+        act: payload.act,
+        summary: payload.summary,
+        content: payload.content,
+        characterIds: payload.characterIds,
+        position: { x: activeStory.nodes.length === 0 ? 120 : maxX + 340, y: 200 },
+      });
+      const sourceSet = new Set(payload.sourceSparkIds);
+      updateActiveStory((story) => ({
+        ...story,
+        sparks: story.sparks.map((s) =>
+          sourceSet.has(s.id) ? { ...s, promotedNodeId: newNodeId } : s,
+        ),
+      }));
+      setActiveTab("flow");
+      setSelectedNodeId(newNodeId);
+    },
+    [activeStory.nodes, handleAddNode, updateActiveStory],
   );
 
   // --- Character Checks ---
@@ -692,8 +791,8 @@ export function StoryWorkspace() {
     },
     {
       id: "sparks",
-      label: "Idea Sparks",
-      shortLabel: "Sparks",
+      label: "Brainstorm",
+      shortLabel: "Ideas",
       count: activeStory.sparks.length,
       icon: Lightbulb,
     },
@@ -972,12 +1071,16 @@ export function StoryWorkspace() {
         )}
 
         {activeTab === "sparks" && (
-          <IdeaSparksView
+          <BrainstormView
             story={activeStory}
             onAddSpark={handleAddSpark}
             onUpdateSpark={handleUpdateSpark}
+            onMoveSparks={handleMoveSparks}
             onDeleteSpark={handleDeleteSpark}
-            onPromoteSpark={handlePromoteSpark}
+            onAddBrainstormEdge={handleAddBrainstormEdge}
+            onUpdateBrainstormEdge={handleUpdateBrainstormEdge}
+            onDeleteBrainstormEdge={handleDeleteBrainstormEdge}
+            onFormulatePlotPoint={handleFormulatePlotPoint}
             onJumpToNode={handleJumpToNode}
           />
         )}
