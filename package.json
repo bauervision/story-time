@@ -1,6 +1,6 @@
 {
   "name": "story-time",
-  "version": "0.8.6",
+  "version": "0.8.7",
   "private": true,
   "packageManager": "pnpm@11.10.0",
   "engines": {

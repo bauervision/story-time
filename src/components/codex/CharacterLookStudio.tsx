@@ -545,6 +545,10 @@ export function CharacterLookStudio({
         makeActive: options?.makeActive ?? true,
       });
 
+      if (!attachBase) {
+        setBaseAnchorId("");
+      }
+
       if (editNote && !options?.specOverride) {
         setDirectEditText("");
       }
@@ -571,7 +575,15 @@ export function CharacterLookStudio({
   }
 
   async function handleQuickTurnaround(view: LookCameraView, poseOverride?: LookPose) {
-    if (!activeVersion || generating) return;
+    const anchor = baseVersion ?? activeVersion;
+    if (!anchor || generating) return;
+
+    // Pin the turnaround anchor so generating Back -> Left Side -> Right Side all stay
+    // 1 hop from the same hero reference even as each new angle auto-selects on the Stage.
+    if (!baseAnchorId) {
+      setBaseAnchorId(anchor.id);
+    }
+
     const poseToUse = poseOverride ?? spec.pose;
     const viewLabel = LOOK_CAMERA_VIEW_META[view].shortLabel;
     const poseLabel = poseToUse !== "natural" ? ` (${LOOK_POSE_META[poseToUse].shortLabel})` : "";
@@ -592,8 +604,7 @@ export function CharacterLookStudio({
       editInstruction: "",
       useActiveAsBase: true,
       customLabel: `${viewLabel}${poseLabel}${bgLabel}`,
-      // Keep the front hero render active when generating side/back reference sheets
-      makeActive: view === "front",
+      makeActive: true,
     });
   }
 
