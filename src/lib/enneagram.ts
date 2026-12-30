@@ -6,8 +6,10 @@ import type {
   EnneagramNumber,
   LookArtStyle,
   LookRemixReference,
+  StoryWorld,
 } from "@/types/story";
 import { CHARACTER_ROLE_LABELS } from "@/lib/constants";
+import { formatWorldSummaryForPrompt } from "@/lib/world";
 
 export type EnneagramCenter = "instinct" | "heart" | "head";
 
@@ -377,6 +379,7 @@ export function createEmptyLookSpec(): CharacterLookSpec {
     artStyle: "cinematic_portrait",
     lightingMood: "",
     extraPrompt: "",
+    worldConflictOverride: "",
   };
 }
 
@@ -412,20 +415,31 @@ export function buildCharacterLookPrompt(params: {
   character: Pick<CharacterProfile, "name" | "role" | "gender" | "archetype" | "enneagram">;
   storyTitle: string;
   storyGenre: string;
+  world?: StoryWorld | null;
   spec: CharacterLookSpec;
   remixRefs: LookRemixReference[];
 }): string {
-  const { character, storyTitle, storyGenre, spec, remixRefs } = params;
+  const { character, storyTitle, storyGenre, world, spec, remixRefs } = params;
   const styleMeta = LOOK_ART_STYLE_META[spec.artStyle] ?? LOOK_ART_STYLE_META.cinematic_portrait;
   const enneaDef = character.enneagram?.type ? ENNEAGRAM_TYPES[character.enneagram.type] : null;
   const roleLabel = CHARACTER_ROLE_LABELS[character.role] ?? character.role;
+  const worldSummary = formatWorldSummaryForPrompt(world);
 
   const lines: string[] = [
     `Create a single-character 3:4 portrait illustration for fiction writing reference (no text, no watermark, no split panels, no borders).`,
     `Style: ${styleMeta.promptCue}.`,
     `Story setting/genre: "${storyTitle}" (${storyGenre || "Fiction"}).`,
-    `Character identity: ${character.name || "Unnamed character"}, ${character.gender ? `${character.gender}, ` : ""}${roleLabel}${character.archetype ? ` — ${character.archetype}` : ""}.`,
   ];
+
+  if (worldSummary) {
+    lines.push(
+      `Story World & Environment (wardrobe, materials, background hints, and atmosphere must stay grounded in this world):\n- ${worldSummary}`,
+    );
+  }
+
+  lines.push(
+    `Character identity: ${character.name || "Unnamed character"}, ${character.gender ? `${character.gender}, ` : ""}${roleLabel}${character.archetype ? ` — ${character.archetype}` : ""}.`,
+  );
 
   if (enneaDef) {
     const wingLabel = character.enneagram.wing
@@ -459,6 +473,12 @@ export function buildCharacterLookPrompt(params: {
       .join("\n");
     lines.push(
       `Cross-version remix instructions (synthesize into one cohesive portrait of the same character):\n${remixInstructions}`,
+    );
+  }
+
+  if (spec.worldConflictOverride?.trim()) {
+    lines.push(
+      `Intentional world contrast note (depict this contrast deliberately and believably): ${spec.worldConflictOverride.trim()}`,
     );
   }
 

@@ -36,6 +36,7 @@ export interface CharacterLookSpec {
   artStyle: LookArtStyle;
   lightingMood: string;
   extraPrompt: string;
+  worldConflictOverride?: string;
 }
 
 export interface LookRemixReference {
@@ -69,7 +70,52 @@ export type BrainstormEdgeKind =
 
 export type CheckVerdict = "aligned" | "tension" | "out_of_character";
 
-export type WorkspaceTab = "flow" | "codex" | "sparks" | "check";
+export type WorkspaceTab = "world" | "sparks" | "codex" | "flow" | "check";
+
+export type WorldSettingPreset =
+  | "custom"
+  | "post_apocalyptic"
+  | "cyberpunk"
+  | "high_fantasy"
+  | "steampunk_victorian"
+  | "space_opera"
+  | "modern_contemporary"
+  | "historical"
+  | "noir_midcentury"
+  | "solarpunk"
+  | "gothic_horror";
+
+export type WorldTechLevel =
+  | ""
+  | "stone_ancient"
+  | "medieval_preindustrial"
+  | "industrial_clockwork"
+  | "modern"
+  | "scavenged_salvage"
+  | "near_future_cyber"
+  | "interstellar_ftl"
+  | "magic_arcane";
+
+export interface WorldLocation {
+  id: string;
+  name: string;
+  vibe: string;
+  significance: string;
+}
+
+export interface StoryWorld {
+  settingPreset: WorldSettingPreset;
+  name: string;
+  planetOrRealm: string;
+  timePeriod: string;
+  techLevel: WorldTechLevel;
+  climateAndAtmosphere: string;
+  societyAndCulture: string;
+  rulesAndConstraints: string;
+  forbiddenElements: string[];
+  locations: WorldLocation[];
+  updatedAt: string;
+}
 
 export interface CharacterRelationship {
   id: string;
@@ -175,6 +221,7 @@ export interface StoryProject {
   logline: string;
   genre: string;
   isExample?: boolean;
+  world: StoryWorld;
   characters: CharacterProfile[];
   nodes: PlotNode[];
   edges: PlotEdge[];

@@ -1,3 +1,4 @@
+import { createEmptyWorld } from "@/lib/world";
 import type { StoryProject, StoryWorkspaceData } from "@/types/story";
 
 export const EXAMPLE_STORY_ID = "story-glass-meridian";
@@ -11,6 +12,35 @@ export function createStarterStory(): StoryProject {
       "When a clockwork cartographer discovers a missing coastal town erased from imperial charts, she must decide whether exposing the cover-up is worth destroying the mentor who raised her.",
     genre: "Speculative Mystery",
     isExample: true,
+    world: {
+      settingPreset: "steampunk_victorian",
+      name: "The Harbor Guild & Erased Coastline of Oakhaven",
+      planetOrRealm: "Alternate 19th-Century Earth",
+      timePeriod: "1906 — Eight years after the Oakhaven flood",
+      techLevel: "industrial_clockwork",
+      climateAndAtmosphere:
+        "Rain-swept limestone quays, coal-smoke fog, brass astrolabes, and tidal salt spray.",
+      societyAndCulture:
+        "A bureaucratic maritime empire where printed Guild charts carry the force of law; erasing a town from the map erases its people's claim.",
+      rulesAndConstraints:
+        "No radio or automobiles—information travels by copperplate press, telegraph wire, and harbor bell signals.",
+      forbiddenElements: ["smartphones", "neon signs", "automobiles"],
+      locations: [
+        {
+          id: "loc-archive",
+          name: "The Lower Map Room & Upper Rotunda",
+          vibe: "Echoing mahogany shelves, skylights drumming with rain, brass tide-clock dome",
+          significance: "Clara's sanctuary and Julian's seat of quiet control",
+        },
+        {
+          id: "loc-pier9",
+          name: "Pier Nine & Drowned Oakhaven",
+          vibe: "Rusted salvage winches, oilskin coats, a stone bell-tower emerging at slack tide",
+          significance: "Physical proof that Julian's official charts are a lie",
+        },
+      ],
+      updatedAt: SEED_TIME,
+    },
     createdAt: SEED_TIME,
     updatedAt: SEED_TIME,
     characters: [
@@ -486,6 +516,7 @@ export function createBlankStory(title: string, genre: string, logline: string):
     genre: genre.trim(),
     logline: logline.trim(),
     isExample: false,
+    world: createEmptyWorld(),
     characters: [],
     nodes: [],
     edges: [],

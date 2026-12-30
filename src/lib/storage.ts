@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { createEmptyEnneagram, createEmptyLookSpec } from "@/lib/enneagram";
 import { createBlankStory, createInitialWorkspace, EXAMPLE_STORY_ID } from "@/lib/starter-story";
+import { createEmptyWorld } from "@/lib/world";
 import type { StoryProject, StoryWorkspaceData } from "@/types/story";
 
 const STORAGE_KEY = "story-time:workspace:v1";
@@ -45,6 +46,7 @@ const lookSpecSchema = z
       .default("cinematic_portrait"),
     lightingMood: z.string().default(""),
     extraPrompt: z.string().default(""),
+    worldConflictOverride: z.string().optional().default(""),
   })
   .default(createEmptyLookSpec);
 
@@ -187,12 +189,62 @@ const checkRecordSchema = z.object({
   createdAt: z.string(),
 });
 
+const worldLocationSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  vibe: z.string().default(""),
+  significance: z.string().default(""),
+});
+
+const worldSchema = z
+  .object({
+    settingPreset: z
+      .enum([
+        "custom",
+        "post_apocalyptic",
+        "cyberpunk",
+        "high_fantasy",
+        "steampunk_victorian",
+        "space_opera",
+        "modern_contemporary",
+        "historical",
+        "noir_midcentury",
+        "solarpunk",
+        "gothic_horror",
+      ])
+      .default("custom"),
+    name: z.string().default(""),
+    planetOrRealm: z.string().default(""),
+    timePeriod: z.string().default(""),
+    techLevel: z
+      .enum([
+        "",
+        "stone_ancient",
+        "medieval_preindustrial",
+        "industrial_clockwork",
+        "modern",
+        "scavenged_salvage",
+        "near_future_cyber",
+        "interstellar_ftl",
+        "magic_arcane",
+      ])
+      .default(""),
+    climateAndAtmosphere: z.string().default(""),
+    societyAndCulture: z.string().default(""),
+    rulesAndConstraints: z.string().default(""),
+    forbiddenElements: z.array(z.string()).default([]),
+    locations: z.array(worldLocationSchema).default([]),
+    updatedAt: z.string().default(() => new Date().toISOString()),
+  })
+  .default(createEmptyWorld);
+
 export const storyProjectSchema = z.object({
   id: z.string(),
   title: z.string(),
   logline: z.string(),
   genre: z.string(),
   isExample: z.boolean().optional().default(false),
+  world: worldSchema,
   characters: z.array(characterSchema),
   nodes: z.array(plotNodeSchema),
   edges: z.array(plotEdgeSchema),

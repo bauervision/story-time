@@ -20,6 +20,7 @@ import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { VERDICT_META } from "@/lib/constants";
 import { ENNEAGRAM_TYPES, formatEnneagramBadge } from "@/lib/enneagram";
 import { getUpstreamNodes, orderNodesTopologically } from "@/lib/graph";
+import { formatWorldSummaryForPrompt } from "@/lib/world";
 import type { CharacterCheckRecord, CheckVerdict, StoryProject } from "@/types/story";
 
 interface CharacterCheckViewProps {
@@ -158,6 +159,7 @@ export function CharacterCheckView({
         body: JSON.stringify({
           storyTitle: story.title,
           storyGenre: story.genre,
+          worldSummary: formatWorldSummaryForPrompt(story.world),
           scenario: scenario.trim(),
           character: {
             name: selectedCharacter.name,

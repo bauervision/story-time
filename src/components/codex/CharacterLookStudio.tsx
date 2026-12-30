@@ -2,10 +2,12 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Check,
   CheckCircle2,
   Copy,
   Expand,
+  Globe,
   History,
   ImagePlus,
   Layers,
@@ -32,6 +34,12 @@ import {
   loadLookImage,
   saveLookImage,
 } from "@/lib/image-store";
+import {
+  createEmptyWorld,
+  detectWorldLookConflicts,
+  isWorldConfigured,
+  WORLD_PRESETS,
+} from "@/lib/world";
 import type {
   CharacterLookSpec,
   CharacterLookVersion,
@@ -45,15 +53,24 @@ interface CharacterLookStudioProps {
   story: StoryProject;
   character: CharacterProfile;
   onUpdateCharacter: (characterId: string, patch: Partial<CharacterProfile>) => void;
+  onJumpToWorld?: () => void;
 }
 
 export function CharacterLookStudio({
   story,
   character,
   onUpdateCharacter,
+  onJumpToWorld,
 }: CharacterLookStudioProps) {
   const spec: CharacterLookSpec = character.lookSpec ?? createEmptyLookSpec();
   const versions = useMemo(() => character.lookVersions ?? [], [character.lookVersions]);
+  const world = story.world ?? createEmptyWorld();
+  const worldReady = isWorldConfigured(world);
+  const worldPreset = WORLD_PRESETS[world.settingPreset] ?? WORLD_PRESETS.custom;
+  const worldConflicts = useMemo(() => detectWorldLookConflicts(world, spec), [world, spec]);
+  const [showOverrideInput, setShowOverrideInput] = useState(
+    Boolean(spec.worldConflictOverride?.trim()),
+  );
 
   const [aiStatus, setAiStatus] = useState<{
     checked: boolean;
@@ -159,11 +176,25 @@ export function CharacterLookStudio({
         character,
         storyTitle: story.title,
         storyGenre: story.genre,
+        world,
         spec,
         remixRefs,
       }),
-    [character, story.title, story.genre, spec, remixRefs],
+    [character, story.title, story.genre, world, spec, remixRefs],
   );
+
+  function appendSpecValue(
+    field: "clothingStyle" | "distinctiveDetails" | "lightingMood",
+    suggestion: string,
+  ) {
+    const current = (spec[field] ?? "").trim();
+    if (!current) {
+      updateSpec({ [field]: suggestion });
+      return;
+    }
+    if (current.toLowerCase().includes(suggestion.toLowerCase())) return;
+    updateSpec({ [field]: `${current}; ${suggestion}` });
+  }
 
   function updateSpec(patch: Partial<CharacterLookSpec>) {
     onUpdateCharacter(character.id, {
@@ -288,6 +319,7 @@ export function CharacterLookStudio({
         body: JSON.stringify({
           storyTitle: story.title,
           storyGenre: story.genre,
+          world,
           character: {
             name: character.name || "Unnamed Character",
             role: character.role,
@@ -490,6 +522,71 @@ export function CharacterLookStudio({
         </div>
       </div>
 
+      {/* Active World Alignment Banner */}
+      {worldReady ? (
+        <div
+          style={{
+            borderColor: `${worldPreset.accent}40`,
+            backgroundColor: `${worldPreset.accent}10`,
+          }}
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs"
+        >
+          <div className="flex flex-wrap items-center gap-2 min-w-0">
+            <Globe className="h-3.5 w-3.5 shrink-0" style={{ color: worldPreset.accent }} />
+            <span className="font-semibold text-slate-100">World Active: {worldPreset.label}</span>
+            {(world.name || world.planetOrRealm || world.timePeriod) && (
+              <span className="text-slate-300 truncate">
+                ·{" "}
+                {[world.name, world.planetOrRealm, world.timePeriod]
+                  .filter(Boolean)
+                  .slice(0, 2)
+                  .join(" · ")}
+              </span>
+            )}
+            <span className="hidden md:inline text-[11px] text-slate-400">
+              — curated wardrobe, props &amp; conflict checks active
+            </span>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            {spec.artStyle !== worldPreset.recommendedArtStyle && (
+              <button
+                type="button"
+                onClick={() => updateSpec({ artStyle: worldPreset.recommendedArtStyle })}
+                className="rounded-lg border border-white/15 bg-black/25 px-2.5 py-1 text-[11px] font-medium text-slate-200 hover:bg-black/40 transition-colors"
+              >
+                Use {LOOK_ART_STYLE_META[worldPreset.recommendedArtStyle].shortLabel} Style
+              </button>
+            )}
+            {onJumpToWorld && (
+              <button
+                type="button"
+                onClick={onJumpToWorld}
+                className="text-[11px] font-semibold text-indigo-300 hover:text-indigo-200 transition-colors"
+              >
+                Edit World -&gt;
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        onJumpToWorld && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-dashed border-[#263149] bg-[#0B0F18] px-3.5 py-2 text-xs text-slate-400">
+            <span className="inline-flex items-center gap-2">
+              <Globe className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+              Set your story&apos;s <strong className="text-slate-200">World</strong> (setting,
+              planet, time period) to unlock curated attire picks &amp; automatic conflict warnings.
+            </span>
+            <button
+              type="button"
+              onClick={onJumpToWorld}
+              className="text-xs font-semibold text-emerald-300 hover:text-emerald-200 shrink-0"
+            >
+              Open World Designer -&gt;
+            </button>
+          </div>
+        )
+      )}
+
       {/* Main 2-Column Studio: Active Portrait Preview + Visual Crafter */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-5">
         {/* Left: Active Character Portrait Card */}
@@ -641,43 +738,114 @@ export function CharacterLookStudio({
                 className="w-full rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-sky-400 focus:outline-none"
               />
             </div>
-            <div>
-              <label className="block text-[11px] font-medium text-slate-400 mb-1">
-                Wardrobe &amp; Silhouette
-              </label>
+            <div className="sm:col-span-2 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="block text-[11px] font-medium text-slate-400">
+                  Wardrobe &amp; Silhouette
+                </label>
+                {worldReady && (
+                  <span className="text-[10px] text-slate-500">
+                    Curated for {worldPreset.shortLabel} — click to apply
+                  </span>
+                )}
+              </div>
               <input
                 type="text"
                 value={spec.clothingStyle}
                 onChange={(e) => updateSpec({ clothingStyle: e.target.value })}
-                placeholder="e.g. Weathered navy wool coat, brass buttons..."
+                placeholder={
+                  worldReady
+                    ? `e.g. ${worldPreset.curatedWardrobe[0] ?? "Weathered travel coat"}...`
+                    : "e.g. Weathered navy wool coat, brass buttons..."
+                }
                 className="w-full rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-sky-400 focus:outline-none"
               />
+              {worldReady && worldPreset.curatedWardrobe.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {worldPreset.curatedWardrobe.map((item) => {
+                    const included = spec.clothingStyle.toLowerCase().includes(item.toLowerCase());
+                    return (
+                      <button
+                        key={item}
+                        type="button"
+                        onClick={() => appendSpecValue("clothingStyle", item)}
+                        className={`rounded-md border px-2 py-0.5 text-[10px] transition-colors text-left ${
+                          included
+                            ? "border-sky-400/55 bg-sky-500/20 text-sky-100"
+                            : "border-[#20293D] bg-[#0B0F18] text-slate-400 hover:border-sky-400/45 hover:text-slate-200"
+                        }`}
+                      >
+                        + {item}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
-            <div>
-              <label className="block text-[11px] font-medium text-slate-400 mb-1">
+
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-medium text-slate-400">
                 Distinctive Details / Props
               </label>
               <input
                 type="text"
                 value={spec.distinctiveDetails}
                 onChange={(e) => updateSpec({ distinctiveDetails: e.target.value })}
-                placeholder="e.g. Brass caliper, ink-stained fingers, signet ring..."
+                placeholder={
+                  worldReady
+                    ? `e.g. ${worldPreset.curatedProps[0] ?? "Signature prop"}...`
+                    : "e.g. Brass caliper, ink-stained fingers, signet ring..."
+                }
                 className="w-full rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-sky-400 focus:outline-none"
               />
+              {worldReady && worldPreset.curatedProps.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {worldPreset.curatedProps.slice(0, 4).map((item) => (
+                    <button
+                      key={item}
+                      type="button"
+                      onClick={() => appendSpecValue("distinctiveDetails", item)}
+                      className="rounded-md border border-[#20293D] bg-[#0B0F18] px-2 py-0.5 text-[10px] text-slate-400 hover:border-sky-400/45 hover:text-slate-200 transition-colors text-left"
+                    >
+                      + {item}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
-            <div>
-              <label className="block text-[11px] font-medium text-slate-400 mb-1">
+
+            <div className="space-y-1.5">
+              <label className="block text-[11px] font-medium text-slate-400">
                 Lighting &amp; Atmosphere
               </label>
               <input
                 type="text"
                 value={spec.lightingMood}
                 onChange={(e) => updateSpec({ lightingMood: e.target.value })}
-                placeholder="e.g. Warm gaslight rim glow, misty harbor twilight..."
+                placeholder={
+                  worldReady
+                    ? `e.g. ${worldPreset.curatedLighting[0] ?? "Atmospheric light"}...`
+                    : "e.g. Warm gaslight rim glow, misty harbor twilight..."
+                }
                 className="w-full rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-sky-400 focus:outline-none"
               />
+              {worldReady && worldPreset.curatedLighting.length > 0 && (
+                <div className="flex flex-wrap gap-1">
+                  {worldPreset.curatedLighting.slice(0, 3).map((item) => (
+                    <button
+                      key={item}
+                      type="button"
+                      onClick={() => updateSpec({ lightingMood: item })}
+                      className="rounded-md border border-[#20293D] bg-[#0B0F18] px-2 py-0.5 text-[10px] text-slate-400 hover:border-sky-400/45 hover:text-slate-200 transition-colors text-left"
+                    >
+                      {item}
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
-            <div>
+
+            <div className="sm:col-span-2">
               <label className="block text-[11px] font-medium text-slate-400 mb-1">
                 Extra Art Direction
               </label>
@@ -690,6 +858,80 @@ export function CharacterLookStudio({
               />
             </div>
           </div>
+
+          {/* Live World Consistency Conflict Detector */}
+          {worldConflicts.length > 0 && (
+            <div className="rounded-xl border border-amber-500/45 bg-amber-950/30 p-3.5 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-200">
+                  <AlertTriangle className="h-4 w-4 text-amber-400 shrink-0" />
+                  World Conflict Detected ({worldConflicts.length})
+                </span>
+                {spec.worldConflictOverride?.trim() ? (
+                  <span className="rounded-full border border-emerald-500/40 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-semibold text-emerald-300">
+                    Intentional Contrast Noted
+                  </span>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setShowOverrideInput((prev) => !prev)}
+                    className="text-[11px] font-medium text-amber-300 hover:text-amber-100 underline"
+                  >
+                    {showOverrideInput
+                      ? "Hide exception note"
+                      : "It's intentional — explain contrast"}
+                  </button>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                {worldConflicts.map((conflict) => (
+                  <div
+                    key={conflict.id}
+                    className="rounded-lg border border-amber-500/25 bg-[#0B0F18]/80 p-2.5 space-y-1.5 text-xs"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-semibold text-amber-100">
+                        {conflict.fieldLabel}: &ldquo;{conflict.matchedText}&rdquo; —{" "}
+                        {conflict.title}
+                      </span>
+                      {conflict.quickReplacement && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateSpec({
+                              clothingStyle: conflict.quickReplacement!,
+                              worldConflictOverride: "",
+                            })
+                          }
+                          className="rounded-md bg-amber-500/20 border border-amber-400/45 px-2.5 py-1 text-[10px] font-semibold text-amber-100 hover:bg-amber-500/30 transition-colors shrink-0"
+                        >
+                          Swap for {worldPreset.shortLabel} Attire
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-300 leading-relaxed">{conflict.reason}</p>
+                    <p className="text-[11px] text-amber-200/85">{conflict.suggestion}</p>
+                  </div>
+                ))}
+              </div>
+
+              {(showOverrideInput || Boolean(spec.worldConflictOverride?.trim())) && (
+                <div className="pt-1">
+                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-amber-200/80 mb-1">
+                    Intentional Story Contrast (Sent to AI Portrait Renderer)
+                  </label>
+                  <input
+                    type="text"
+                    value={spec.worldConflictOverride ?? ""}
+                    onChange={(e) => updateSpec({ worldConflictOverride: e.target.value })}
+                    placeholder="e.g. She grew up inside an untouched underground corporate bunker and wears her last pressed suit..."
+                    className="w-full rounded-lg border border-amber-500/35 bg-[#0B0F18] px-3 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+                  />
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Cross-Version Remix Recipe Tray */}
           {remixRefs.length > 0 && (

@@ -6,9 +6,11 @@ import {
   ChevronDown,
   Cloud,
   CloudOff,
+  Compass,
   Download,
   Feather,
   GitBranch,
+  Globe,
   Lightbulb,
   Plus,
   RefreshCw,
@@ -25,11 +27,14 @@ import { BrainstormView, type FormulatePlotPayload } from "@/components/brainsto
 import { CharacterCheckView } from "@/components/check/CharacterCheckView";
 import { CharacterCodexView } from "@/components/codex/CharacterCodexView";
 import { PlotFlowView } from "@/components/flow/PlotFlowView";
+import { LandingPage, type OnboardingStartPayload } from "@/components/onboarding/LandingPage";
+import { WorldDesignerView } from "@/components/world/WorldDesignerView";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { Modal } from "@/components/ui/Modal";
 import { usePwaStatus } from "@/hooks/usePwaStatus";
 import { CHARACTER_COLORS } from "@/lib/constants";
 import { createEmptyEnneagram, createEmptyLookSpec } from "@/lib/enneagram";
+import { createEmptyWorld, isWorldConfigured, WORLD_PRESETS } from "@/lib/world";
 import { subscribeToAuthState, type AuthUserSummary } from "@/lib/firebase/auth";
 import { isFirebaseConfigured } from "@/lib/firebase/client";
 import {
@@ -59,14 +64,17 @@ import type {
   PlotNode,
   StoryProject,
   StoryWorkspaceData,
+  StoryWorld,
   WorkspaceTab,
 } from "@/types/story";
 
 const APP_VERSION = packageJson.version;
+const ONBOARDED_KEY = "story-time:onboarded:v1";
 
 export function StoryWorkspace() {
   const [workspace, setWorkspace] = useState<StoryWorkspaceData>(() => createInitialWorkspace());
   const [hydrated, setHydrated] = useState(false);
+  const [showLanding, setShowLanding] = useState(true);
 
   const [activeTab, setActiveTab] = useState<WorkspaceTab>("sparks");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
@@ -109,8 +117,23 @@ export function StoryWorkspace() {
   useEffect(() => {
     const loaded = loadWorkspace();
     setWorkspace(loaded);
+    try {
+      const seen = window.localStorage.getItem(ONBOARDED_KEY) === "1";
+      setShowLanding(!seen);
+    } catch {
+      setShowLanding(true);
+    }
     setHydrated(true);
   }, []);
+
+  function markOnboarded() {
+    setShowLanding(false);
+    try {
+      window.localStorage.setItem(ONBOARDED_KEY, "1");
+    } catch {
+      // Ignore storage errors in restricted contexts.
+    }
+  }
 
   // Persist local cache on every workspace update
   useEffect(() => {
@@ -300,6 +323,7 @@ export function StoryWorkspace() {
   }
 
   function handleOpenExampleStory() {
+    markOnboarded();
     const existing = workspace.stories.find((s) => s.isExample || s.id === EXAMPLE_STORY_ID);
     if (existing) {
       handleSwitchStory(existing.id);
@@ -315,6 +339,116 @@ export function StoryWorkspace() {
     setSelectedCharacterId(null);
     setCheckTarget({ characterId: null, nodeId: null });
     setStoryMenuOpen(false);
+  }
+
+  function handleOnboardingStartStory(payload: OnboardingStartPayload) {
+    const now = new Date().toISOString();
+    const firstSpark: IdeaSpark | null = payload.premise
+      ? {
+          id: `spark-${crypto.randomUUID().slice(0, 8)}`,
+          title:
+            payload.premise.length > 72
+              ? `${payload.premise.slice(0, 69).trim()}...`
+              : payload.premise,
+          body: payload.premise,
+          category: "plot",
+          characterIds: [],
+          position: { x: 100, y: 110 },
+          promotedNodeId: null,
+          createdAt: now,
+        }
+      : null;
+
+    // If there is an untouched blank "Untitled Story", populate it in-place rather than leaving an orphan
+    const untouchedBlank = workspace.stories.find(
+      (s) =>
+        !s.isExample &&
+        s.id !== EXAMPLE_STORY_ID &&
+        s.title === "Untitled Story" &&
+        s.nodes.length === 0 &&
+        s.characters.length === 0 &&
+        s.sparks.length === 0,
+    );
+
+    const firstCharId =
+      payload.startTab === "codex" ? `char-${crypto.randomUUID().slice(0, 8)}` : null;
+    const starterCharacter: CharacterProfile | null = firstCharId
+      ? {
+          id: firstCharId,
+          name: "",
+          role: "protagonist",
+          gender: "",
+          color: CHARACTER_COLORS[0].hex,
+          archetype: "",
+          enneagram: createEmptyEnneagram(),
+          lookSpec: createEmptyLookSpec(),
+          lookVersions: [],
+          activeLookVersionId: null,
+          traits: [],
+          temperament: "",
+          coreDesire: "",
+          deepFear: "",
+          moralCompass: "",
+          underPressure: "",
+          linesNeverCrossed: "",
+          voiceNotes: "",
+          sampleQuote: "",
+          arcStart: "",
+          arcMidpoint: "",
+          arcEnd: "",
+          relationships: [],
+          notes: "",
+          updatedAt: now,
+        }
+      : null;
+
+    if (untouchedBlank) {
+      const updated: StoryProject = {
+        ...untouchedBlank,
+        title: payload.title,
+        genre: payload.genre,
+        logline: payload.premise,
+        sparks: firstSpark ? [firstSpark] : [],
+        characters: starterCharacter ? [starterCharacter] : [],
+        updatedAt: now,
+      };
+      setWorkspace((prev) => ({
+        ...prev,
+        activeStoryId: updated.id,
+        stories: prev.stories.map((s) => (s.id === updated.id ? updated : s)),
+      }));
+      if (user && cloudReadyRef.current) {
+        scheduleCloudStorySave(updated);
+        void saveCloudActiveStoryId(user.uid, updated.id).catch(() => {});
+      }
+    } else {
+      const created = createBlankStory(payload.title, payload.genre, payload.premise);
+      const populated: StoryProject = {
+        ...created,
+        sparks: firstSpark ? [firstSpark] : [],
+        characters: starterCharacter ? [starterCharacter] : [],
+      };
+      setWorkspace((prev) => ({
+        ...prev,
+        activeStoryId: populated.id,
+        stories: [populated, ...prev.stories],
+      }));
+      if (user && cloudReadyRef.current) {
+        scheduleCloudStorySave(populated);
+        void saveCloudActiveStoryId(user.uid, populated.id).catch(() => {});
+      }
+    }
+
+    markOnboarded();
+    setActiveTab(payload.startTab);
+    setSelectedNodeId(null);
+    setSelectedCharacterId(firstCharId);
+    setCheckTarget({ characterId: null, nodeId: null });
+  }
+
+  function handleResumeFromLanding(storyId: string) {
+    markOnboarded();
+    handleSwitchStory(storyId);
   }
 
   function handleSwitchToFreshOrCreate() {
@@ -427,6 +561,22 @@ export function StoryWorkspace() {
     }
     setInstallModalOpen(true);
   }
+
+  // --- World Designer ---
+  const handleUpdateWorld = useCallback(
+    (patch: Partial<StoryWorld>) => {
+      const now = new Date().toISOString();
+      updateActiveStory((story) => ({
+        ...story,
+        world: {
+          ...(story.world ?? createEmptyWorld()),
+          ...patch,
+          updatedAt: now,
+        },
+      }));
+    },
+    [updateActiveStory],
+  );
 
   // --- Plot Nodes & Edges ---
   const handleAddNode = useCallback(
@@ -815,39 +965,51 @@ export function StoryWorkspace() {
     setActiveTab("codex");
   }, []);
 
+  const worldIsSet = isWorldConfigured(activeStory.world);
+  const worldBadgeText = worldIsSet
+    ? (WORLD_PRESETS[activeStory.world?.settingPreset ?? "custom"]?.shortLabel ?? "Set")
+    : "0";
+
   const navTabs: Array<{
     id: WorkspaceTab;
     label: string;
     shortLabel: string;
-    count: number;
+    badge: string;
     icon: typeof GitBranch;
   }> = [
+    {
+      id: "world",
+      label: "World",
+      shortLabel: "World",
+      badge: worldBadgeText,
+      icon: Globe,
+    },
     {
       id: "sparks",
       label: "Brainstorm",
       shortLabel: "Brainstorm",
-      count: activeStory.sparks.length,
+      badge: String(activeStory.sparks.length),
       icon: Lightbulb,
     },
     {
       id: "codex",
       label: "Character Codex",
       shortLabel: "Codex",
-      count: activeStory.characters.length,
+      badge: String(activeStory.characters.length),
       icon: BookOpen,
     },
     {
       id: "flow",
       label: "Plot Flow",
       shortLabel: "Flow",
-      count: activeStory.nodes.length,
+      badge: String(activeStory.nodes.length),
       icon: GitBranch,
     },
     {
       id: "check",
       label: "Character Check",
       shortLabel: "Check",
-      count: activeStory.checks.length,
+      badge: String(activeStory.checks.length),
       icon: Scale,
     },
   ];
@@ -863,6 +1025,37 @@ export function StoryWorkspace() {
   const viewingExample = Boolean(activeStory.isExample || activeStory.id === EXAMPLE_STORY_ID);
 
   const firebaseReady = isFirebaseConfigured();
+
+  const activePersonalStory =
+    personalStories.find((s) => s.id === workspace.activeStoryId) ?? personalStories[0] ?? null;
+
+  if (showLanding) {
+    return (
+      <>
+        <LandingPage
+          appVersion={APP_VERSION}
+          personalStories={personalStories}
+          activePersonalStory={activePersonalStory}
+          user={user}
+          syncState={syncState}
+          firebaseReady={firebaseReady}
+          isOnline={pwa.isOnline}
+          onStartStory={handleOnboardingStartStory}
+          onResumeStory={handleResumeFromLanding}
+          onOpenExampleStory={handleOpenExampleStory}
+          onOpenAccountModal={() => setAccountModalOpen(true)}
+        />
+        <AccountModal
+          open={accountModalOpen}
+          onClose={() => setAccountModalOpen(false)}
+          user={user}
+          syncState={syncState}
+          syncError={syncError}
+          onSyncNow={handleForceSyncNow}
+        />
+      </>
+    );
+  }
 
   return (
     <div className="flex h-[100dvh] w-screen flex-col overflow-hidden bg-[#090B10] text-slate-100">
@@ -885,7 +1078,12 @@ export function StoryWorkspace() {
       <header className="flex h-[52px] sm:h-[54px] shrink-0 items-center justify-between gap-2 sm:gap-3 border-b border-[#1E2638] bg-[#0C1018] px-3 sm:px-4">
         {/* Left: Brand + Story Switcher */}
         <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1 md:flex-initial">
-          <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowLanding(true)}
+            title="Return to Welcome & Onboarding Hub"
+            className="flex items-center gap-2 shrink-0 rounded-lg px-1 py-0.5 hover:bg-[#141A29] transition-colors"
+          >
             <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-indigo-500 to-sky-500 shadow-md shadow-indigo-950/50">
               <Feather className="h-4 w-4 text-white" />
             </div>
@@ -895,7 +1093,7 @@ export function StoryWorkspace() {
             <span className="hidden xl:inline rounded-md border border-[#242E44] bg-[#131926] px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
               v{APP_VERSION}
             </span>
-          </div>
+          </button>
 
           <div className="hidden sm:block h-5 w-px bg-[#20283B] shrink-0" />
 
@@ -1010,6 +1208,17 @@ export function StoryWorkspace() {
                   </button>
                   <button
                     type="button"
+                    onClick={() => {
+                      setStoryMenuOpen(false);
+                      setShowLanding(true);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs text-slate-300 hover:bg-[#171E2E] transition-colors"
+                  >
+                    <Compass className="h-4 w-4 text-indigo-400" />
+                    Welcome &amp; Onboarding Hub
+                  </button>
+                  <button
+                    type="button"
                     onClick={openStorySettings}
                     className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs text-slate-300 hover:bg-[#171E2E] transition-colors"
                   >
@@ -1077,7 +1286,7 @@ export function StoryWorkspace() {
                 <span className="hidden lg:inline">{tab.label}</span>
                 <span className="lg:hidden">{tab.shortLabel}</span>
                 <span className="rounded bg-[#0A0E17] px-1.5 py-0.5 font-mono text-[10px] text-slate-400">
-                  {tab.count}
+                  {tab.badge}
                 </span>
               </button>
             );
@@ -1159,6 +1368,15 @@ export function StoryWorkspace() {
 
       {/* Main Full-Viewport Workspace Surface */}
       <main className="flex-1 min-h-0 w-full overflow-hidden">
+        {activeTab === "world" && (
+          <WorldDesignerView
+            story={activeStory}
+            onUpdateWorld={handleUpdateWorld}
+            onJumpToCodex={() => setActiveTab("codex")}
+            onOpenExampleStory={handleOpenExampleStory}
+          />
+        )}
+
         {activeTab === "flow" && (
           <PlotFlowView
             story={activeStory}
@@ -1195,6 +1413,7 @@ export function StoryWorkspace() {
             onDeleteCharacter={handleDeleteCharacter}
             onLaunchCheck={handleLaunchCheck}
             onJumpToNode={handleJumpToNode}
+            onJumpToWorld={() => setActiveTab("world")}
             onOpenExampleStory={handleOpenExampleStory}
           />
         )}
@@ -1233,7 +1452,7 @@ export function StoryWorkspace() {
         aria-label="Mobile workspace navigation"
         className="md:hidden shrink-0 border-t border-[#1E2638] bg-[#0C1018]/95 backdrop-blur pb-safe"
       >
-        <div className="grid grid-cols-4 px-1.5 py-1.5 gap-1">
+        <div className="grid grid-cols-5 px-1 py-1.5 gap-0.5">
           {navTabs.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
@@ -1250,13 +1469,15 @@ export function StoryWorkspace() {
               >
                 <div className="relative">
                   <Icon className="h-4 w-4" />
-                  {tab.count > 0 && (
-                    <span className="absolute -right-3 -top-1.5 rounded-full bg-[#192136] border border-[#2B3754] px-1 font-mono text-[9px] leading-tight text-slate-300">
-                      {tab.count}
+                  {tab.badge !== "0" && (
+                    <span className="absolute -right-3 -top-1.5 rounded-full bg-[#192136] border border-[#2B3754] px-1 font-mono text-[8px] leading-tight text-slate-300 max-w-[34px] truncate">
+                      {tab.badge}
                     </span>
                   )}
                 </div>
-                <span className="text-[11px] font-medium leading-none">{tab.shortLabel}</span>
+                <span className="text-[10px] font-medium leading-none truncate max-w-full px-0.5">
+                  {tab.shortLabel === "Brainstorm" ? "Ideas" : tab.shortLabel}
+                </span>
               </button>
             );
           })}

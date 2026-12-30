@@ -4,6 +4,7 @@ import { z } from "zod";
 const requestSchema = z.object({
   storyTitle: z.string().min(1).max(200),
   storyGenre: z.string().max(120).optional().default(""),
+  worldSummary: z.string().max(1500).optional().default(""),
   scenario: z.string().min(4).max(3000),
   character: z.object({
     name: z.string().min(1).max(120),
@@ -92,7 +93,8 @@ export async function POST(request: Request) {
     );
   }
 
-  const { storyTitle, storyGenre, scenario, character, sceneContext, upstreamBeats } = parsed.data;
+  const { storyTitle, storyGenre, worldSummary, scenario, character, sceneContext, upstreamBeats } =
+    parsed.data;
   const model = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
 
   const upstreamText =
@@ -120,6 +122,7 @@ export async function POST(request: Request) {
   const prompt = [
     `You are a sharp, constructive story editor evaluating character consistency against a Story Codex.`,
     `Story: "${storyTitle}"${storyGenre ? ` (${storyGenre})` : ""}`,
+    worldSummary ? `\nSTORY WORLD CONTEXT:\n- ${worldSummary}` : "",
     ``,
     `CHARACTER CODEX PROFILE:`,
     `- Name: ${character.name} (${character.role}${character.gender ? `, ${character.gender}` : ""})`,

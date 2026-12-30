@@ -6,6 +6,9 @@ import type {
   EnneagramInstinct,
   EnneagramNumber,
   LookArtStyle,
+  StoryWorld,
+  WorldSettingPreset,
+  WorldTechLevel,
 } from "@/types/story";
 
 const DEFAULT_IMAGE_MODEL = "gemini-2.5-flash-image";
@@ -25,6 +28,46 @@ const enneagramNumberSchema = z.union([
 const lookRequestSchema = z.object({
   storyTitle: z.string().min(1).max(200),
   storyGenre: z.string().max(120).optional().default(""),
+  world: z
+    .object({
+      settingPreset: z
+        .enum([
+          "custom",
+          "post_apocalyptic",
+          "cyberpunk",
+          "high_fantasy",
+          "steampunk_victorian",
+          "space_opera",
+          "modern_contemporary",
+          "historical",
+          "noir_midcentury",
+          "solarpunk",
+          "gothic_horror",
+        ])
+        .default("custom"),
+      name: z.string().max(200).default(""),
+      planetOrRealm: z.string().max(200).default(""),
+      timePeriod: z.string().max(200).default(""),
+      techLevel: z
+        .enum([
+          "",
+          "stone_ancient",
+          "medieval_preindustrial",
+          "industrial_clockwork",
+          "modern",
+          "scavenged_salvage",
+          "near_future_cyber",
+          "interstellar_ftl",
+          "magic_arcane",
+        ])
+        .default(""),
+      climateAndAtmosphere: z.string().max(800).default(""),
+      societyAndCulture: z.string().max(800).default(""),
+      rulesAndConstraints: z.string().max(800).default(""),
+      forbiddenElements: z.array(z.string().max(80)).max(30).default([]),
+    })
+    .nullable()
+    .optional(),
   character: z.object({
     name: z.string().min(1).max(120),
     role: z.enum(["protagonist", "antagonist", "deuteragonist", "mentor", "foil", "supporting"]),
@@ -58,6 +101,7 @@ const lookRequestSchema = z.object({
       .default("cinematic_portrait"),
     lightingMood: z.string().max(240).default(""),
     extraPrompt: z.string().max(1000).default(""),
+    worldConflictOverride: z.string().max(600).optional().default(""),
   }),
   remixRefs: z
     .array(
@@ -156,7 +200,23 @@ export async function POST(request: Request) {
     );
   }
 
-  const { storyTitle, storyGenre, character, spec, remixRefs } = parsed.data;
+  const { storyTitle, storyGenre, world, character, spec, remixRefs } = parsed.data;
+  const normalizedWorld: StoryWorld | null = world
+    ? {
+        settingPreset: world.settingPreset as WorldSettingPreset,
+        name: world.name,
+        planetOrRealm: world.planetOrRealm,
+        timePeriod: world.timePeriod,
+        techLevel: world.techLevel as WorldTechLevel,
+        climateAndAtmosphere: world.climateAndAtmosphere,
+        societyAndCulture: world.societyAndCulture,
+        rulesAndConstraints: world.rulesAndConstraints,
+        forbiddenElements: world.forbiddenElements,
+        locations: [],
+        updatedAt: "",
+      }
+    : null;
+
   const promptUsed = buildCharacterLookPrompt({
     character: {
       name: character.name,
@@ -172,6 +232,7 @@ export async function POST(request: Request) {
     },
     storyTitle,
     storyGenre,
+    world: normalizedWorld,
     spec: {
       ...spec,
       artStyle: spec.artStyle as LookArtStyle,

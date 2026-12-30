@@ -42,6 +42,7 @@ interface CharacterCodexViewProps {
   onDeleteCharacter: (characterId: string) => void;
   onLaunchCheck: (characterId: string, nodeId?: string) => void;
   onJumpToNode: (nodeId: string) => void;
+  onJumpToWorld?: () => void;
   onOpenExampleStory?: () => void;
 }
 
@@ -62,6 +63,7 @@ export function CharacterCodexView({
   onDeleteCharacter,
   onLaunchCheck,
   onJumpToNode,
+  onJumpToWorld,
   onOpenExampleStory,
 }: CharacterCodexViewProps) {
   const [search, setSearch] = useState("");
@@ -549,6 +551,7 @@ export function CharacterCodexView({
               story={story}
               character={activeCharacter}
               onUpdateCharacter={onUpdateCharacter}
+              onJumpToWorld={onJumpToWorld}
             />
 
             {/* STEP 4: Core Psychology & Codex Guardrails */}
