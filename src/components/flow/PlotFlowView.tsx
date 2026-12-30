@@ -74,6 +74,9 @@ interface PlotFlowViewProps {
   onPromoteSpark: (spark: IdeaSpark) => void;
   onLaunchCheck: (characterId: string, nodeId: string) => void;
   onJumpToCharacter: (characterId: string) => void;
+  onJumpToBrainstorm?: () => void;
+  onCreateFirstCharacter?: () => void;
+  onOpenExampleStory?: () => void;
 }
 
 function PlotFlowInner({
@@ -91,6 +94,9 @@ function PlotFlowInner({
   onPromoteSpark,
   onLaunchCheck,
   onJumpToCharacter,
+  onJumpToBrainstorm,
+  onCreateFirstCharacter,
+  onOpenExampleStory,
 }: PlotFlowViewProps) {
   const { fitView } = useReactFlow();
   const [desktopDockOpen, setDesktopDockOpen] = useState(true);
@@ -593,6 +599,81 @@ function PlotFlowInner({
                 />
               )}
             </ReactFlow>
+
+            {/* Fresh-Start Empty Plot Canvas Launchpad */}
+            {story.nodes.length === 0 && (
+              <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6">
+                <div className="pointer-events-auto max-w-xl rounded-2xl border border-[#242F47] bg-[#0E1320]/95 p-6 text-center shadow-2xl shadow-black/70 backdrop-blur space-y-4">
+                  <div className="space-y-1">
+                    <h3 className="text-base font-semibold text-slate-100">
+                      Your Plot Flow Canvas Is Ready
+                    </h3>
+                    <p className="text-xs leading-relaxed text-slate-400">
+                      Build your story from scratch in whatever order sparks best — brainstorm and
+                      connect ideas first, develop characters, or drop your first plot beat directly
+                      here.
+                    </p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-left">
+                    {onJumpToBrainstorm && (
+                      <button
+                        type="button"
+                        onClick={onJumpToBrainstorm}
+                        className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 hover:border-amber-400/60 hover:bg-amber-500/15 transition-colors space-y-1"
+                      >
+                        <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-200">
+                          <Lightbulb className="h-3.5 w-3.5" />
+                          1. Brainstorm
+                        </div>
+                        <p className="text-[11px] text-slate-400 leading-snug">
+                          Throw out ideas &amp; link nodes into plot points.
+                        </p>
+                      </button>
+                    )}
+                    {onCreateFirstCharacter && (
+                      <button
+                        type="button"
+                        onClick={onCreateFirstCharacter}
+                        className="rounded-xl border border-sky-500/30 bg-sky-500/10 p-3 hover:border-sky-400/60 hover:bg-sky-500/15 transition-colors space-y-1"
+                      >
+                        <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-sky-200">
+                          <Sparkles className="h-3.5 w-3.5" />
+                          2. Character
+                        </div>
+                        <p className="text-[11px] text-slate-400 leading-snug">
+                          Archetype, Enneagram &amp; AI look studio.
+                        </p>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={handleAddBlankNode}
+                      className="rounded-xl border border-indigo-500/35 bg-indigo-500/15 p-3 hover:border-indigo-400/65 hover:bg-indigo-500/20 transition-colors space-y-1"
+                    >
+                      <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-200">
+                        <Plus className="h-3.5 w-3.5" />
+                        3. First Beat
+                      </div>
+                      <p className="text-[11px] text-slate-400 leading-snug">
+                        Drop your opening plot node onto the canvas.
+                      </p>
+                    </button>
+                  </div>
+                  {onOpenExampleStory && !story.isExample && (
+                    <div className="pt-2 border-t border-[#1D2537]">
+                      <button
+                        type="button"
+                        onClick={onOpenExampleStory}
+                        className="text-xs font-medium text-amber-300/90 hover:text-amber-200 transition-colors"
+                      >
+                        Want to inspect a populated demo? Open &ldquo;The Glass Meridian&rdquo;
+                        -&gt;
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Selected Edge Editor Pill */}
             {selectedEdge && (

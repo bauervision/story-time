@@ -1,14 +1,16 @@
 import type { StoryProject, StoryWorkspaceData } from "@/types/story";
 
-const SEED_TIME = "2026-12-27T18:00:00.000Z";
+export const EXAMPLE_STORY_ID = "story-glass-meridian";
+export const SEED_TIME = "2026-12-27T18:00:00.000Z";
 
 export function createStarterStory(): StoryProject {
   return {
-    id: "story-glass-meridian",
+    id: EXAMPLE_STORY_ID,
     title: "The Glass Meridian",
     logline:
       "When a clockwork cartographer discovers a missing coastal town erased from imperial charts, she must decide whether exposing the cover-up is worth destroying the mentor who raised her.",
     genre: "Speculative Mystery",
+    isExample: true,
     createdAt: SEED_TIME,
     updatedAt: SEED_TIME,
     characters: [
@@ -477,29 +479,15 @@ export function createStarterStory(): StoryProject {
 export function createBlankStory(title: string, genre: string, logline: string): StoryProject {
   const now = new Date().toISOString();
   const id = `story-${crypto.randomUUID().slice(0, 8)}`;
-  const startNodeId = `node-${crypto.randomUUID().slice(0, 8)}`;
 
   return {
     id,
     title: title.trim() || "Untitled Story",
-    genre: genre.trim() || "Fiction",
+    genre: genre.trim(),
     logline: logline.trim(),
+    isExample: false,
     characters: [],
-    nodes: [
-      {
-        id: startNodeId,
-        title: "Opening Spark",
-        beatType: "inciting",
-        act: "Act I",
-        status: "idea",
-        summary: "Where does the story begin, and what disturbs the ordinary world?",
-        content: "",
-        position: { x: 120, y: 180 },
-        characterIds: [],
-        characterBeats: {},
-        updatedAt: now,
-      },
-    ],
+    nodes: [],
     edges: [],
     sparks: [],
     brainstormEdges: [],
@@ -510,10 +498,10 @@ export function createBlankStory(title: string, genre: string, logline: string):
 }
 
 export function createInitialWorkspace(): StoryWorkspaceData {
-  const starter = createStarterStory();
+  const fresh = createBlankStory("Untitled Story", "", "");
   return {
     schemaVersion: 1,
-    activeStoryId: starter.id,
-    stories: [starter],
+    activeStoryId: fresh.id,
+    stories: [fresh],
   };
 }

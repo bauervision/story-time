@@ -41,8 +41,13 @@ import {
   uploadWorkspaceToCloud,
 } from "@/lib/firebase/firestore-sync";
 import { countWords } from "@/lib/graph";
-import { createBlankStory, createInitialWorkspace } from "@/lib/starter-story";
-import { loadWorkspace, parseImportedWorkspace, saveWorkspace } from "@/lib/storage";
+import {
+  createBlankStory,
+  createInitialWorkspace,
+  createStarterStory,
+  EXAMPLE_STORY_ID,
+} from "@/lib/starter-story";
+import { dedupeStories, loadWorkspace, parseImportedWorkspace, saveWorkspace } from "@/lib/storage";
 import type {
   BrainstormEdge,
   BrainstormEdgeKind,
@@ -63,7 +68,7 @@ export function StoryWorkspace() {
   const [workspace, setWorkspace] = useState<StoryWorkspaceData>(() => createInitialWorkspace());
   const [hydrated, setHydrated] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>("flow");
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>("sparks");
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);
   const [selectedCharacterId, setSelectedCharacterId] = useState<string | null>(null);
   const [checkTarget, setCheckTarget] = useState<{
@@ -218,6 +223,7 @@ export function StoryWorkspace() {
   const scheduleCloudStorySave = useCallback(
     (story: StoryProject) => {
       if (!user || !cloudReadyRef.current) return;
+      if (story.isExample || story.id === EXAMPLE_STORY_ID) return;
       const existing = pendingCloudTimers.current.get(story.id);
       if (existing) clearTimeout(existing);
 
@@ -288,8 +294,49 @@ export function StoryWorkspace() {
     setDraftGenre("");
     setDraftLogline("");
     setNewStoryOpen(false);
-    setActiveTab("flow");
-    setSelectedNodeId(story.nodes[0]?.id ?? null);
+    setActiveTab("sparks");
+    setSelectedNodeId(null);
+    setSelectedCharacterId(null);
+  }
+
+  function handleOpenExampleStory() {
+    const existing = workspace.stories.find((s) => s.isExample || s.id === EXAMPLE_STORY_ID);
+    if (existing) {
+      handleSwitchStory(existing.id);
+      return;
+    }
+    const example = createStarterStory();
+    setWorkspace((prev) => ({
+      ...prev,
+      activeStoryId: example.id,
+      stories: dedupeStories([...prev.stories, example]),
+    }));
+    setSelectedNodeId(null);
+    setSelectedCharacterId(null);
+    setCheckTarget({ characterId: null, nodeId: null });
+    setStoryMenuOpen(false);
+  }
+
+  function handleSwitchToFreshOrCreate() {
+    const personal = workspace.stories.find((s) => !s.isExample && s.id !== EXAMPLE_STORY_ID);
+    if (personal) {
+      handleSwitchStory(personal.id);
+      return;
+    }
+    const fresh = createBlankStory("Untitled Story", "", "");
+    setWorkspace((prev) => ({
+      ...prev,
+      activeStoryId: fresh.id,
+      stories: [fresh, ...prev.stories],
+    }));
+    if (user && cloudReadyRef.current) {
+      scheduleCloudStorySave(fresh);
+      void saveCloudActiveStoryId(user.uid, fresh.id).catch(() => {});
+    }
+    setActiveTab("sparks");
+    setSelectedNodeId(null);
+    setSelectedCharacterId(null);
+    setStoryMenuOpen(false);
   }
 
   function openStorySettings() {
@@ -494,8 +541,8 @@ export function StoryWorkspace() {
       CHARACTER_COLORS[activeStory.characters.length % CHARACTER_COLORS.length]?.hex ?? "#38BDF8";
     const profile: CharacterProfile = {
       id,
-      name: "New Character",
-      role: "supporting",
+      name: "",
+      role: "protagonist",
       gender: "",
       color,
       archetype: "",
@@ -776,11 +823,11 @@ export function StoryWorkspace() {
     icon: typeof GitBranch;
   }> = [
     {
-      id: "flow",
-      label: "Plot Flow",
-      shortLabel: "Flow",
-      count: activeStory.nodes.length,
-      icon: GitBranch,
+      id: "sparks",
+      label: "Brainstorm",
+      shortLabel: "Brainstorm",
+      count: activeStory.sparks.length,
+      icon: Lightbulb,
     },
     {
       id: "codex",
@@ -790,11 +837,11 @@ export function StoryWorkspace() {
       icon: BookOpen,
     },
     {
-      id: "sparks",
-      label: "Brainstorm",
-      shortLabel: "Ideas",
-      count: activeStory.sparks.length,
-      icon: Lightbulb,
+      id: "flow",
+      label: "Plot Flow",
+      shortLabel: "Flow",
+      count: activeStory.nodes.length,
+      icon: GitBranch,
     },
     {
       id: "check",
@@ -804,6 +851,16 @@ export function StoryWorkspace() {
       icon: Scale,
     },
   ];
+
+  const personalStories = useMemo(
+    () => workspace.stories.filter((s) => !s.isExample && s.id !== EXAMPLE_STORY_ID),
+    [workspace.stories],
+  );
+  const exampleStory = useMemo(
+    () => workspace.stories.find((s) => s.isExample || s.id === EXAMPLE_STORY_ID) ?? null,
+    [workspace.stories],
+  );
+  const viewingExample = Boolean(activeStory.isExample || activeStory.id === EXAMPLE_STORY_ID);
 
   const firebaseReady = isFirebaseConfigured();
 
@@ -847,9 +904,20 @@ export function StoryWorkspace() {
             <button
               type="button"
               onClick={() => setStoryMenuOpen((prev) => !prev)}
-              className="inline-flex w-full sm:w-auto items-center justify-between sm:justify-start gap-2 rounded-xl border border-[#232D42] bg-[#121724] px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-[#364463] transition-colors sm:max-w-[230px]"
+              className={`inline-flex w-full sm:w-auto items-center justify-between sm:justify-start gap-2 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors sm:max-w-[260px] ${
+                viewingExample
+                  ? "border-amber-500/45 bg-amber-500/10 text-amber-100 hover:border-amber-400/70"
+                  : "border-[#232D42] bg-[#121724] text-slate-200 hover:border-[#364463]"
+              }`}
             >
-              <span className="truncate font-semibold">{activeStory.title}</span>
+              <span className="flex items-center gap-1.5 min-w-0">
+                {viewingExample && (
+                  <span className="rounded bg-amber-500/25 border border-amber-400/40 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-200 shrink-0">
+                    Example
+                  </span>
+                )}
+                <span className="truncate font-semibold">{activeStory.title}</span>
+              </span>
               <ChevronDown className="h-3.5 w-3.5 text-slate-400 shrink-0" />
             </button>
 
@@ -857,34 +925,70 @@ export function StoryWorkspace() {
               <div className="fixed sm:absolute left-3 sm:left-0 right-3 sm:right-auto top-[58px] sm:top-full sm:mt-2 z-50 sm:w-80 rounded-2xl border border-[#27324A] bg-[#101522] p-2.5 shadow-2xl shadow-black/80">
                 <div className="flex items-center justify-between px-2.5 py-1.5">
                   <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                    Stories ({workspace.stories.length})
+                    Your Stories ({personalStories.length})
                   </span>
                   <span className="font-mono text-[10px] text-slate-500">v{APP_VERSION}</span>
                 </div>
-                <div className="max-h-52 overflow-y-auto space-y-1">
-                  {workspace.stories.map((story) => {
-                    const active = story.id === activeStory.id;
-                    return (
-                      <button
-                        key={story.id}
-                        type="button"
-                        onClick={() => handleSwitchStory(story.id)}
-                        className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left transition-colors ${
-                          active
-                            ? "bg-indigo-500/20 text-indigo-100 border border-indigo-400/35"
-                            : "text-slate-300 hover:bg-[#171E2E]"
-                        }`}
-                      >
-                        <div className="min-w-0">
-                          <div className="truncate text-xs font-semibold">{story.title}</div>
-                          <div className="truncate text-[11px] text-slate-400">
-                            {story.genre || "Fiction"} · {story.nodes.length} beats ·{" "}
-                            {story.characters.length} cast
+                <div className="max-h-44 overflow-y-auto space-y-1">
+                  {personalStories.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-[#242E44] px-3 py-2.5 text-[11px] text-slate-400">
+                      No personal stories yet — start a fresh story below.
+                    </div>
+                  ) : (
+                    personalStories.map((story) => {
+                      const active = story.id === activeStory.id;
+                      return (
+                        <button
+                          key={story.id}
+                          type="button"
+                          onClick={() => handleSwitchStory(story.id)}
+                          className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2.5 text-left transition-colors ${
+                            active
+                              ? "bg-indigo-500/20 text-indigo-100 border border-indigo-400/35"
+                              : "text-slate-300 hover:bg-[#171E2E]"
+                          }`}
+                        >
+                          <div className="min-w-0">
+                            <div className="truncate text-xs font-semibold">{story.title}</div>
+                            <div className="truncate text-[11px] text-slate-400">
+                              {story.genre || "Fresh Story"} · {story.sparks.length} ideas ·{" "}
+                              {story.characters.length} cast · {story.nodes.length} beats
+                            </div>
                           </div>
-                        </div>
-                      </button>
-                    );
-                  })}
+                        </button>
+                      );
+                    })
+                  )}
+                </div>
+
+                {/* Dedicated Example / Demo Reference Section */}
+                <div className="mt-2 pt-2 border-t border-[#1E2638] space-y-1">
+                  <span className="block px-2.5 text-[10px] font-semibold uppercase tracking-wider text-amber-300/80">
+                    Example Reference
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleOpenExampleStory}
+                    className={`flex w-full items-center justify-between gap-2 rounded-xl px-3 py-2 text-left transition-colors ${
+                      viewingExample
+                        ? "bg-amber-500/15 text-amber-100 border border-amber-400/35"
+                        : "text-slate-300 hover:bg-[#171E2E]"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate text-xs font-semibold">The Glass Meridian</span>
+                        <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-semibold uppercase text-amber-300">
+                          Demo
+                        </span>
+                      </div>
+                      <div className="truncate text-[11px] text-slate-400">
+                        {exampleStory
+                          ? "Sample story showing populated features"
+                          : "Load sample story to explore features"}
+                      </div>
+                    </div>
+                  </button>
                 </div>
 
                 <div className="my-2 h-px bg-[#1E2638]" />
@@ -1036,6 +1140,23 @@ export function StoryWorkspace() {
         </div>
       </header>
 
+      {/* Example Story Notice Strip (only when inspecting the demo story) */}
+      {viewingExample && (
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-500/25 bg-amber-950/35 px-4 py-1.5 text-xs text-amber-100">
+          <span>
+            Viewing <strong>Example Story (&ldquo;{activeStory.title}&rdquo;)</strong> — sample
+            reference data to explore features.
+          </span>
+          <button
+            type="button"
+            onClick={handleSwitchToFreshOrCreate}
+            className="inline-flex items-center gap-1 rounded-lg bg-amber-500/20 border border-amber-400/40 px-2.5 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/30 transition-colors"
+          >
+            {personalStories.length > 0 ? "Back to My Story" : "Start Fresh Story"}
+          </button>
+        </div>
+      )}
+
       {/* Main Full-Viewport Workspace Surface */}
       <main className="flex-1 min-h-0 w-full overflow-hidden">
         {activeTab === "flow" && (
@@ -1054,6 +1175,13 @@ export function StoryWorkspace() {
             onPromoteSpark={handlePromoteSpark}
             onLaunchCheck={handleLaunchCheck}
             onJumpToCharacter={handleJumpToCharacter}
+            onJumpToBrainstorm={() => setActiveTab("sparks")}
+            onCreateFirstCharacter={() => {
+              const id = handleAddCharacter();
+              setSelectedCharacterId(id);
+              setActiveTab("codex");
+            }}
+            onOpenExampleStory={handleOpenExampleStory}
           />
         )}
 
@@ -1067,6 +1195,7 @@ export function StoryWorkspace() {
             onDeleteCharacter={handleDeleteCharacter}
             onLaunchCheck={handleLaunchCheck}
             onJumpToNode={handleJumpToNode}
+            onOpenExampleStory={handleOpenExampleStory}
           />
         )}
 
@@ -1082,6 +1211,7 @@ export function StoryWorkspace() {
             onDeleteBrainstormEdge={handleDeleteBrainstormEdge}
             onFormulatePlotPoint={handleFormulatePlotPoint}
             onJumpToNode={handleJumpToNode}
+            onOpenExampleStory={handleOpenExampleStory}
           />
         )}
 

@@ -42,6 +42,7 @@ interface CharacterCodexViewProps {
   onDeleteCharacter: (characterId: string) => void;
   onLaunchCheck: (characterId: string, nodeId?: string) => void;
   onJumpToNode: (nodeId: string) => void;
+  onOpenExampleStory?: () => void;
 }
 
 const SHEET_SECTIONS = [
@@ -61,6 +62,7 @@ export function CharacterCodexView({
   onDeleteCharacter,
   onLaunchCheck,
   onJumpToNode,
+  onOpenExampleStory,
 }: CharacterCodexViewProps) {
   const [search, setSearch] = useState("");
   const [newTrait, setNewTrait] = useState("");
@@ -316,6 +318,17 @@ export function CharacterCodexView({
                 <UserPlus className="h-4 w-4" />
                 Create First Character
               </button>
+              {onOpenExampleStory && !story.isExample && (
+                <div className="pt-2">
+                  <button
+                    type="button"
+                    onClick={onOpenExampleStory}
+                    className="text-xs font-medium text-amber-300/90 hover:text-amber-200 transition-colors"
+                  >
+                    Or peek at the example cast in &ldquo;The Glass Meridian&rdquo; -&gt;
+                  </button>
+                </div>
+              )}
             </div>
           </div>
         ) : (

@@ -1,10 +1,11 @@
-/* Story Time Service Worker (v0.3.0)
+/* Story Time Service Worker (v0.5.1)
  * Policy per Bauervision PWA standards:
  * - Precache static shell assets & offline fallback only.
  * - NEVER cache /api/* responses, Firebase Auth/Firestore traffic, tokens, or private user data.
+ * - NEVER serve stale /_next/static chunks on localhost/127.0.0.1 development servers.
  * - Cleanly retire old versioned caches on activate.
  */
-const CACHE_NAME = "story-time-shell-v0.3.0";
+const CACHE_NAME = "story-time-shell-v0.5.1";
 const PRECACHE_URLS = [
   "/offline.html",
   "/icons/story-time-192.png",
@@ -13,6 +14,7 @@ const PRECACHE_URLS = [
 ];
 
 self.addEventListener("install", (event) => {
+  self.skipWaiting();
   event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(PRECACHE_URLS)));
 });
 
@@ -44,6 +46,8 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
+  const isLocalDevHost = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+
   // Never intercept or cache API routes, auth handlers, service worker, or manifest
   if (
     url.pathname.startsWith("/api/") ||
@@ -51,6 +55,11 @@ self.addEventListener("fetch", (event) => {
     url.pathname === "/sw.js" ||
     url.pathname === "/manifest.webmanifest"
   ) {
+    return;
+  }
+
+  // On localhost dev, bypass SW caching completely so HMR/dev chunks never go stale
+  if (isLocalDevHost) {
     return;
   }
 
@@ -81,7 +90,7 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Immutable Next.js static bundles and icons: stale-while-revalidate
+  // Immutable Next.js production static bundles and icons: stale-while-revalidate
   if (
     url.pathname.startsWith("/_next/static/") ||
     url.pathname.startsWith("/icons/") ||

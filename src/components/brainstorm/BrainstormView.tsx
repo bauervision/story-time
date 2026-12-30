@@ -75,6 +75,7 @@ interface BrainstormViewProps {
   onDeleteBrainstormEdge: (edgeId: string) => void;
   onFormulatePlotPoint: (payload: FormulatePlotPayload) => void;
   onJumpToNode: (nodeId: string) => void;
+  onOpenExampleStory?: () => void;
 }
 
 function getFallbackPosition(index: number): { x: number; y: number } {
@@ -160,6 +161,7 @@ function BrainstormInner({
   onDeleteBrainstormEdge,
   onFormulatePlotPoint,
   onJumpToNode,
+  onOpenExampleStory,
 }: BrainstormViewProps) {
   const { fitView } = useReactFlow();
   const [viewMode, setViewMode] = useState<"canvas" | "cards">("canvas");
@@ -665,6 +667,41 @@ function BrainstormInner({
               <Background variant={BackgroundVariant.Dots} gap={22} size={1.2} color="#1E273B" />
               <Controls position="bottom-left" showInteractive={false} />
             </ReactFlow>
+
+            {/* Fresh-Start Empty Canvas Guidance */}
+            {story.sparks.length === 0 && (
+              <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center p-6">
+                <div className="pointer-events-auto max-w-lg rounded-2xl border border-[#242F47] bg-[#0E1320]/95 p-6 text-center shadow-2xl shadow-black/70 backdrop-blur space-y-4">
+                  <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl border border-amber-500/30 bg-amber-500/10">
+                    <Lightbulb className="h-5 w-5 text-amber-300" />
+                  </div>
+                  <div className="space-y-1.5">
+                    <h3 className="text-base font-semibold text-slate-100">
+                      Fresh Brainstorming Canvas
+                    </h3>
+                    <p className="text-xs leading-relaxed text-slate-400">
+                      Type any loose thought, scene image, twist, or &ldquo;what if?&rdquo; in the{" "}
+                      <strong className="text-slate-200">Throw Idea</strong> bar above and press
+                      Enter. Drop as many ideas as you like, drag handles between nodes to connect
+                      them, then click{" "}
+                      <strong className="text-indigo-300">Formulate Plot Point</strong> to turn
+                      connected ideas into beats on your Plot Flow.
+                    </p>
+                  </div>
+                  {onOpenExampleStory && !story.isExample && (
+                    <div className="pt-2 border-t border-[#1D2537]">
+                      <button
+                        type="button"
+                        onClick={onOpenExampleStory}
+                        className="text-xs font-medium text-amber-300/90 hover:text-amber-200 transition-colors"
+                      >
+                        Want to see a populated example? Open &ldquo;The Glass Meridian&rdquo; -&gt;
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
 
             {/* Selected Edge Editor Pill */}
             {selectedEdge && (

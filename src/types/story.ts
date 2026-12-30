@@ -174,6 +174,7 @@ export interface StoryProject {
   title: string;
   logline: string;
   genre: string;
+  isExample?: boolean;
   characters: CharacterProfile[];
   nodes: PlotNode[];
   edges: PlotEdge[];

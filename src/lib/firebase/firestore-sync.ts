@@ -9,7 +9,7 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { getFirebaseClient } from "@/lib/firebase/client";
-import { storyProjectSchema } from "@/lib/storage";
+import { dedupeStories, storyProjectSchema } from "@/lib/storage";
 import type { StoryProject, StoryWorkspaceData } from "@/types/story";
 
 /**
@@ -53,13 +53,14 @@ export async function bootstrapUserCloudWorkspace(
 
   const [storiesSnap, prefSnap] = await Promise.all([getDocs(colRef), getDoc(prefRef)]);
 
-  const cloudStories: StoryProject[] = [];
+  const cloudStoriesRaw: StoryProject[] = [];
   for (const docSnap of storiesSnap.docs) {
     const validated = storyProjectSchema.safeParse(docSnap.data());
     if (validated.success) {
-      cloudStories.push(validated.data);
+      cloudStoriesRaw.push(validated.data);
     }
   }
+  const cloudStories = dedupeStories(cloudStoriesRaw);
 
   // First-time sign-in: seed the user's cloud library from their local workspace
   if (cloudStories.length === 0) {
@@ -79,10 +80,10 @@ export async function bootstrapUserCloudWorkspace(
     };
   }
 
-  // Existing cloud account: preserve cloud stories and merge any non-starter local stories
+  // Existing cloud account: preserve cloud stories and merge any non-example local stories
   const cloudIds = new Set(cloudStories.map((s) => s.id));
   const localOnlyStories = localWorkspace.stories.filter(
-    (s) => !cloudIds.has(s.id) && s.id !== "story-glass-meridian",
+    (s) => !cloudIds.has(s.id) && !s.isExample && s.id !== "story-glass-meridian",
   );
 
   if (localOnlyStories.length > 0) {
@@ -93,7 +94,7 @@ export async function bootstrapUserCloudWorkspace(
     await batch.commit();
   }
 
-  const merged = [...localOnlyStories, ...cloudStories].sort((a, b) =>
+  const merged = dedupeStories([...localOnlyStories, ...cloudStories]).sort((a, b) =>
     b.updatedAt.localeCompare(a.updatedAt),
   );
 
@@ -123,14 +124,16 @@ export function subscribeUserStories(
     colRef,
     { includeMetadataChanges: true },
     (snapshot) => {
-      const stories: StoryProject[] = [];
+      const storiesRaw: StoryProject[] = [];
       for (const docSnap of snapshot.docs) {
         const validated = storyProjectSchema.safeParse(docSnap.data());
         if (validated.success) {
-          stories.push(validated.data);
+          storiesRaw.push(validated.data);
         }
       }
-      stories.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
+      const stories = dedupeStories(storiesRaw).sort((a, b) =>
+        b.updatedAt.localeCompare(a.updatedAt),
+      );
       onUpdate({
         stories,
         hasPendingWrites: snapshot.metadata.hasPendingWrites,

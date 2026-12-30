@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { createEmptyEnneagram, createEmptyLookSpec } from "@/lib/enneagram";
-import { createInitialWorkspace } from "@/lib/starter-story";
-import type { StoryWorkspaceData } from "@/types/story";
+import { createBlankStory, createInitialWorkspace, EXAMPLE_STORY_ID } from "@/lib/starter-story";
+import type { StoryProject, StoryWorkspaceData } from "@/types/story";
 
 const STORAGE_KEY = "story-time:workspace:v1";
 
@@ -192,6 +192,7 @@ export const storyProjectSchema = z.object({
   title: z.string(),
   logline: z.string(),
   genre: z.string(),
+  isExample: z.boolean().optional().default(false),
   characters: z.array(characterSchema),
   nodes: z.array(plotNodeSchema),
   edges: z.array(plotEdgeSchema),
@@ -207,6 +208,18 @@ export const workspaceSchema = z.object({
   activeStoryId: z.string(),
   stories: z.array(storyProjectSchema).min(1),
 });
+
+export function dedupeStories(stories: StoryProject[]): StoryProject[] {
+  const byId = new Map<string, StoryProject>();
+  for (const raw of stories) {
+    const story: StoryProject = raw.id === EXAMPLE_STORY_ID ? { ...raw, isExample: true } : raw;
+    const existing = byId.get(story.id);
+    if (!existing || story.updatedAt > existing.updatedAt) {
+      byId.set(story.id, story);
+    }
+  }
+  return Array.from(byId.values());
+}
 
 export function loadWorkspace(): StoryWorkspaceData {
   if (typeof window === "undefined") {
@@ -226,11 +239,37 @@ export function loadWorkspace(): StoryWorkspaceData {
       return fallback;
     }
     const data = validated.data;
-    const activeExists = data.stories.some((s) => s.id === data.activeStoryId);
-    if (!activeExists && data.stories[0]) {
-      return { ...data, activeStoryId: data.stories[0].id };
+    // Deduplicate by story ID and mark any legacy seeded example story explicitly
+    const normalizedStories = dedupeStories(data.stories);
+
+    // If a returning browser only has the seeded example story (no personal stories yet),
+    // start them on a clean fresh story while keeping the example available as a reference.
+    const hasPersonalStory = normalizedStories.some(
+      (s) => !s.isExample && s.id !== EXAMPLE_STORY_ID,
+    );
+    if (!hasPersonalStory) {
+      const fresh = createBlankStory("Untitled Story", "", "");
+      const migrated: StoryWorkspaceData = {
+        schemaVersion: 1,
+        activeStoryId: fresh.id,
+        stories: dedupeStories([fresh, ...normalizedStories]),
+      };
+      saveWorkspace(migrated);
+      return migrated;
     }
-    return data;
+
+    const activeExists = normalizedStories.some((s) => s.id === data.activeStoryId);
+    const result: StoryWorkspaceData = {
+      ...data,
+      stories: normalizedStories,
+      activeStoryId: activeExists
+        ? data.activeStoryId
+        : (normalizedStories[0]?.id ?? data.activeStoryId),
+    };
+    if (normalizedStories.length !== data.stories.length) {
+      saveWorkspace(result);
+    }
+    return result;
   } catch {
     return createInitialWorkspace();
   }
@@ -257,7 +296,13 @@ export function parseImportedWorkspace(
         error: "File does not match Story Time workspace schema (v1).",
       };
     }
-    return { ok: true, data: validated.data };
+    return {
+      ok: true,
+      data: {
+        ...validated.data,
+        stories: dedupeStories(validated.data.stories),
+      },
+    };
   } catch {
     return { ok: false, error: "Could not parse JSON file." };
   }
