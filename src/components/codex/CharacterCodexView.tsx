@@ -309,6 +309,19 @@ export function CharacterCodexView({
           onSelectActiveVersion={(versionId) =>
             onUpdateCharacter(activeCharacter.id, { activeLookVersionId: versionId })
           }
+          onDeleteVersion={(deleted) => {
+            const remaining = (activeCharacter.lookVersions ?? []).filter(
+              (v) => v.id !== deleted.id,
+            );
+            const nextActive =
+              activeCharacter.activeLookVersionId === deleted.id
+                ? ([...remaining].reverse().find((v) => v.thumbnailDataUrl)?.id ?? null)
+                : activeCharacter.activeLookVersionId;
+            onUpdateCharacter(activeCharacter.id, {
+              lookVersions: remaining,
+              activeLookVersionId: nextActive,
+            });
+          }}
           onJumpToLookStudio={() => scrollToSection("codex-look")}
         />
       )}

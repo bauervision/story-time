@@ -412,13 +412,13 @@ export const LOOK_CAMERA_VIEW_META: Record<
     label: "Left Side Profile (90°)",
     shortLabel: "Left Side",
     promptCue:
-      "Strict orthographic 90-degree LEFT SIDE PROFILE view facing to the viewer's left, showing exact side silhouette, posture, nose/jaw profile, and clothing side details for 3D character turnaround modeling",
+      "Strict orthographic 90-degree SIDE PROFILE view with the ENTIRE body — head, nose, chest, hips, knees, and BOTH feet/toes — facing consistently to the VIEWER'S LEFT (character's left side facing the camera, aligned head-to-toe in one single direction with zero twisting) for 3D character turnaround modeling",
   },
   side_right: {
     label: "Right Side Profile (90°)",
     shortLabel: "Right Side",
     promptCue:
-      "Strict orthographic 90-degree RIGHT SIDE PROFILE view facing to the viewer's right, showing exact side silhouette, posture, nose/jaw profile, and clothing side details for 3D character turnaround modeling",
+      "Strict orthographic 90-degree SIDE PROFILE view with the ENTIRE body — head, nose, chest, hips, knees, and BOTH feet/toes — facing consistently to the VIEWER'S RIGHT (character's right side facing the camera, aligned head-to-toe in one single direction with zero twisting) for 3D character turnaround modeling",
   },
   back: {
     label: "Back View (180°)",

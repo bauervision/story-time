@@ -10,6 +10,7 @@ import {
   Scissors,
   Sparkles,
 } from "lucide-react";
+import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { Modal } from "@/components/ui/Modal";
 import {
   createEmptyLookSpec,
@@ -18,7 +19,7 @@ import {
   LOOK_FRAMING_META,
   LOOK_POSE_META,
 } from "@/lib/enneagram";
-import { exportTransparentPngDataUrl, loadLookImage } from "@/lib/image-store";
+import { deleteLookImage, exportTransparentPngDataUrl, loadLookImage } from "@/lib/image-store";
 import type { CharacterLookSpec, CharacterLookVersion, CharacterProfile } from "@/types/story";
 
 interface CharacterStagePanelProps {
@@ -26,6 +27,7 @@ interface CharacterStagePanelProps {
   collapsed: boolean;
   onToggleCollapse: () => void;
   onSelectActiveVersion: (versionId: string) => void;
+  onDeleteVersion: (version: CharacterLookVersion) => void;
   onJumpToLookStudio: () => void;
 }
 
@@ -55,6 +57,7 @@ export function CharacterStagePanel({
   collapsed,
   onToggleCollapse,
   onSelectActiveVersion,
+  onDeleteVersion,
   onJumpToLookStudio,
 }: CharacterStagePanelProps) {
   const versions = useMemo(() => character.lookVersions ?? [], [character.lookVersions]);
@@ -138,6 +141,15 @@ export function CharacterStagePanel({
     } finally {
       setExporting(false);
     }
+  }
+
+  function handleDeleteActiveVersion() {
+    if (!activeVersion) return;
+    if (activeVersion.imageStorageKey) {
+      void deleteLookImage(activeVersion.imageStorageKey);
+    }
+    setLightboxOpen(false);
+    onDeleteVersion(activeVersion);
   }
 
   if (collapsed) {
@@ -224,6 +236,12 @@ export function CharacterStagePanel({
               >
                 <Expand className="h-3.5 w-3.5" />
               </button>
+              <InlineConfirm
+                compact
+                title={`Delete ${activeVersion.version}`}
+                confirmLabel="Delete"
+                onConfirm={handleDeleteActiveVersion}
+              />
             </>
           )}
           <button
@@ -389,25 +407,32 @@ export function CharacterStagePanel({
         size="xl"
         footer={
           activeVersion && activeSrc ? (
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => void handleExport(false)}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-[#28344E] bg-[#141B2D] px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-sky-400"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Download Image
-              </button>
-              {isCutout && (
+            <div className="flex w-full flex-wrap items-center justify-between gap-2">
+              <InlineConfirm
+                label={`Delete ${activeVersion.version}`}
+                confirmLabel="Confirm Delete"
+                onConfirm={handleDeleteActiveVersion}
+              />
+              <div className="flex items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => void handleExport(true)}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
+                  onClick={() => void handleExport(false)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-[#28344E] bg-[#141B2D] px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-sky-400"
                 >
-                  <Scissors className="h-3.5 w-3.5" />
-                  Transparent PNG (3D)
+                  <Download className="h-3.5 w-3.5" />
+                  Download Image
                 </button>
-              )}
+                {isCutout && (
+                  <button
+                    type="button"
+                    onClick={() => void handleExport(true)}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
+                  >
+                    <Scissors className="h-3.5 w-3.5" />
+                    Transparent PNG (3D)
+                  </button>
+                )}
+              </div>
             </div>
           ) : null
         }
