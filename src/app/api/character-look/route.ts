@@ -329,11 +329,13 @@ export async function POST(request: Request) {
 
   parts.push({ text: promptUsed });
 
-  // Use 1:1 square framing for Front/Back T-Pose so outstretched hands never get cropped horizontally;
-  // use 3:4 tall framing for standard full-body, A-pose, and side profile views.
+  // Aspect ratio matched to framing & pose so the character fills the tall Character Stage cleanly:
+  // - Front/Back T-Pose -> 1:1 (room for outstretched hands without cropping)
+  // - Full Body (Natural / A-Pose / Action / Side Profile) -> 9:16 (tall head-to-boots stage fit)
+  // - 3/4 Body or Close Portrait -> 3:4
   const needsWideTposeFrame =
     spec.pose === "t_pose" && (spec.cameraView === "front" || spec.cameraView === "back");
-  const aspectRatio = needsWideTposeFrame ? "1:1" : "3:4";
+  const aspectRatio = needsWideTposeFrame ? "1:1" : spec.framing === "full_body" ? "9:16" : "3:4";
 
   try {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;

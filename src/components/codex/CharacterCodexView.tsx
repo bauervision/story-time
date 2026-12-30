@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { CharacterAvatar } from "@/components/codex/CharacterAvatar";
 import { CharacterLookStudio } from "@/components/codex/CharacterLookStudio";
+import { CharacterStagePanel } from "@/components/codex/CharacterStagePanel";
 import { EnneagramPanel } from "@/components/codex/EnneagramPanel";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import {
@@ -72,6 +73,7 @@ export function CharacterCodexView({
   const [relLabel, setRelLabel] = useState("");
   const [relDynamic, setRelDynamic] = useState("");
   const [mobileShowDetail, setMobileShowDetail] = useState(Boolean(selectedCharacterId));
+  const [stageCollapsed, setStageCollapsed] = useState(false);
 
   useEffect(() => {
     if (selectedCharacterId) {
@@ -199,7 +201,7 @@ export function CharacterCodexView({
       <aside
         className={`${
           mobileShowDetail && activeCharacter ? "hidden lg:flex" : "flex"
-        } h-full w-full lg:w-[296px] shrink-0 flex-col border-r border-[#1E2638] bg-[#0D111A]`}
+        } h-full w-full lg:w-[256px] shrink-0 flex-col border-r border-[#1E2638] bg-[#0D111A]`}
       >
         <div className="border-b border-[#1E2638] p-3.5 space-y-2.5">
           <div className="flex items-center justify-between">
@@ -298,11 +300,24 @@ export function CharacterCodexView({
         </div>
       </aside>
 
+      {/* Center-Left Full-Height Character Stage (xl+ desktop: full head-to-toe render, zero scrolling) */}
+      {activeCharacter && (
+        <CharacterStagePanel
+          character={activeCharacter}
+          collapsed={stageCollapsed}
+          onToggleCollapse={() => setStageCollapsed((prev) => !prev)}
+          onSelectActiveVersion={(versionId) =>
+            onUpdateCharacter(activeCharacter.id, { activeLookVersionId: versionId })
+          }
+          onJumpToLookStudio={() => scrollToSection("codex-look")}
+        />
+      )}
+
       {/* Main Character Sheet Editor */}
       <div
         className={`${
           !mobileShowDetail && activeCharacter ? "hidden lg:block" : "block"
-        } flex-1 h-full overflow-y-auto bg-[#090B10]`}
+        } flex-1 min-w-0 h-full overflow-y-auto bg-[#090B10]`}
       >
         {!activeCharacter ? (
           <div className="flex h-full flex-col items-center justify-center p-8 text-center">
@@ -334,7 +349,7 @@ export function CharacterCodexView({
             </div>
           </div>
         ) : (
-          <div className="mx-auto max-w-6xl p-4 sm:p-6 space-y-4 sm:space-y-5 pb-10">
+          <div className="w-full max-w-5xl p-4 sm:p-5 space-y-4 sm:space-y-5 pb-10">
             {/* Mobile Back Bar */}
             <div className="flex items-center justify-between lg:hidden">
               <button
@@ -552,6 +567,7 @@ export function CharacterCodexView({
               character={activeCharacter}
               onUpdateCharacter={onUpdateCharacter}
               onJumpToWorld={onJumpToWorld}
+              stageOpenOnDesktop={!stageCollapsed}
             />
 
             {/* STEP 4: Core Psychology & Codex Guardrails */}

@@ -121,8 +121,13 @@ export async function compressPortraitDataUrl(rawDataUrl: string): Promise<{
 /**
  * Removes a uniform outer studio background via border flood-fill with soft edge feathering
  * so "No Background" character sheets export as true alpha-transparent PNGs for 3D software.
+ * When `trimPadding` is true, tight-crops empty outer transparency (with subtle margin) so
+ * full-body figures fill tall vertical stage panels cleanly head-to-boots.
  */
-export function exportTransparentPngDataUrl(sourceDataUrl: string): Promise<string> {
+export function exportTransparentPngDataUrl(
+  sourceDataUrl: string,
+  options?: { trimPadding?: boolean },
+): Promise<string> {
   return new Promise((resolve) => {
     if (typeof window === "undefined") {
       resolve(sourceDataUrl);
@@ -221,6 +226,51 @@ export function exportTransparentPngDataUrl(sourceDataUrl: string): Promise<stri
       }
 
       ctx.putImageData(imageData, 0, 0);
+
+      if (options?.trimPadding) {
+        let minX = w;
+        let minY = h;
+        let maxX = 0;
+        let maxY = 0;
+        let foundOpaque = false;
+
+        for (let y = 0; y < h; y++) {
+          for (let x = 0; x < w; x++) {
+            const alpha = data[(y * w + x) * 4 + 3] ?? 0;
+            if (alpha > 24) {
+              foundOpaque = true;
+              if (x < minX) minX = x;
+              if (x > maxX) maxX = x;
+              if (y < minY) minY = y;
+              if (y > maxY) maxY = y;
+            }
+          }
+        }
+
+        if (foundOpaque && maxX > minX && maxY > minY) {
+          const padX = Math.round((maxX - minX) * 0.05);
+          const padY = Math.round((maxY - minY) * 0.025);
+          const cropX = Math.max(0, minX - padX);
+          const cropY = Math.max(0, minY - padY);
+          const cropW = Math.min(w - cropX, maxX - minX + padX * 2);
+          const cropH = Math.min(h - cropY, maxY - minY + padY * 2);
+
+          const trimmed = document.createElement("canvas");
+          trimmed.width = cropW;
+          trimmed.height = cropH;
+          const tCtx = trimmed.getContext("2d");
+          if (tCtx) {
+            tCtx.drawImage(canvas, cropX, cropY, cropW, cropH, 0, 0, cropW, cropH);
+            try {
+              resolve(trimmed.toDataURL("image/png"));
+              return;
+            } catch {
+              // Fall through to untrimmed export
+            }
+          }
+        }
+      }
+
       try {
         resolve(canvas.toDataURL("image/png"));
       } catch {

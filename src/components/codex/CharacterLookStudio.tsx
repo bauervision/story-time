@@ -67,6 +67,7 @@ interface CharacterLookStudioProps {
   character: CharacterProfile;
   onUpdateCharacter: (characterId: string, patch: Partial<CharacterProfile>) => void;
   onJumpToWorld?: () => void;
+  stageOpenOnDesktop?: boolean;
 }
 
 function normalizeSpec(raw?: Partial<CharacterLookSpec> | null): CharacterLookSpec {
@@ -95,6 +96,7 @@ export function CharacterLookStudio({
   character,
   onUpdateCharacter,
   onJumpToWorld,
+  stageOpenOnDesktop = false,
 }: CharacterLookStudioProps) {
   const spec = useMemo(() => normalizeSpec(character.lookSpec), [character.lookSpec]);
   const versions = useMemo(() => character.lookVersions ?? [], [character.lookVersions]);
@@ -811,11 +813,13 @@ export function CharacterLookStudio({
         )
       )}
 
-      {/* Main 2-Column Studio: Active Full-Body Preview + Visual Crafter */}
+      {/* Main Studio Body: On xl+ with Character Stage open, controls take full width cleanly; on smaller screens, inline preview appears on the left */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-5">
-        {/* Left 4 Cols: Active Full-Body Preview + Direct Update + 3D Turnaround Bar */}
-        <div className="xl:col-span-4 flex flex-col gap-3">
-          <div className="relative aspect-[3/4] w-full overflow-hidden rounded-2xl border border-[#242F47] bg-[#070A11] flex items-center justify-center">
+        {/* Inline Active Full-Body Preview (shown on < xl OR if user collapsed the Character Stage) */}
+        <div
+          className={`${stageOpenOnDesktop ? "xl:hidden" : "xl:col-span-4"} flex flex-col gap-3`}
+        >
+          <div className="relative aspect-[3/4] max-h-[62dvh] w-full overflow-hidden rounded-2xl border border-[#242F47] bg-[#070A11] flex items-center justify-center">
             {activeImageSrc ? (
               <>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -847,19 +851,9 @@ export function CharacterLookStudio({
                   )}
                 </div>
 
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent p-3 flex items-end justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5">
-                      <span className="rounded-md bg-indigo-500/90 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
-                        {activeVersion?.version}
-                      </span>
-                      <span className="truncate text-xs font-semibold text-white">
-                        {activeVersion?.label || "Active Look"}
-                      </span>
-                    </div>
-                  </div>
+                <div className="absolute top-2.5 right-2.5 flex items-center gap-1">
                   {activeVersion && (
-                    <div className="flex items-center gap-1 shrink-0">
+                    <>
                       <button
                         type="button"
                         onClick={() =>
@@ -873,7 +867,7 @@ export function CharacterLookStudio({
                             ? "Download Transparent PNG for 3D modeling"
                             : "Download image"
                         }
-                        className="rounded-lg bg-black/65 p-1.5 text-slate-200 hover:bg-emerald-600 hover:text-white transition-colors"
+                        className="rounded-lg bg-black/70 p-1.5 text-slate-200 hover:bg-emerald-600 hover:text-white transition-colors"
                       >
                         <Download className="h-3.5 w-3.5" />
                       </button>
@@ -881,11 +875,11 @@ export function CharacterLookStudio({
                         type="button"
                         onClick={() => setInspectVersionId(activeVersion.id)}
                         aria-label="Inspect full look"
-                        className="rounded-lg bg-black/65 p-1.5 text-slate-200 hover:bg-indigo-600 hover:text-white transition-colors"
+                        className="rounded-lg bg-black/70 p-1.5 text-slate-200 hover:bg-indigo-600 hover:text-white transition-colors"
                       >
                         <Expand className="h-3.5 w-3.5" />
                       </button>
-                    </div>
+                    </>
                   )}
                 </div>
               </>
@@ -900,114 +894,116 @@ export function CharacterLookStudio({
                 <div className="space-y-1">
                   <p className="text-xs font-semibold text-slate-200">No Full-Body Render Yet</p>
                   <p className="text-[11px] text-slate-400 leading-relaxed">
-                    Craft {character.name || "your character"}&apos;s features on the right, then
-                    render a full-body look (head-to-toe) or upload a reference image.
+                    Craft {character.name || "your character"}&apos;s features, then render a
+                    full-body look (head-to-toe) or upload a reference image.
                   </p>
                 </div>
               </div>
             )}
           </div>
-
-          {/* Direct Iterative Edit Box (appears once a look exists) */}
-          {activeVersion && activeImageSrc && (
-            <form
-              onSubmit={(e) => void handleDirectEditSubmit(e)}
-              className="rounded-xl border border-indigo-500/35 bg-indigo-950/25 p-3 space-y-2"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-indigo-200">
-                  <Wand2 className="h-3.5 w-3.5 text-indigo-400" />
-                  Direct Update to {activeVersion.version}
-                </span>
-                <span className="font-mono text-[10px] text-slate-400">
-                  -&gt; {nextVersion.version}
-                </span>
-              </div>
-              <textarea
-                rows={2}
-                value={directEditText}
-                onChange={(e) => setDirectEditText(e.target.value)}
-                placeholder='e.g. "Remove the jacket, make her shirt a dirty light-grey, add worn lace-up boots"'
-                className="w-full resize-none rounded-lg border border-[#28334D] bg-[#0B0F18] px-2.5 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
-              />
-              <button
-                type="submit"
-                disabled={!directEditText.trim() || generating}
-                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-40 transition-colors"
-              >
-                {generating ? (
-                  <>
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    {generatingStatus || "Applying update..."}
-                  </>
-                ) : (
-                  <>
-                    <Sparkles className="h-3.5 w-3.5" />
-                    Apply Direct Update ({nextVersion.version})
-                  </>
-                )}
-              </button>
-            </form>
-          )}
-
-          {/* One-Click 3D Turnaround Sheet Generator */}
-          {activeVersion && activeImageSrc && (
-            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/15 p-3 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-200">
-                  <RotateCw className="h-3.5 w-3.5 text-emerald-400" />
-                  3D Turnaround from {activeVersion.version}
-                </span>
-                <span className="text-[10px] text-slate-400">
-                  {LOOK_POSE_META[spec.pose].shortLabel} ·{" "}
-                  {LOOK_BACKGROUND_META[spec.backgroundMode].shortLabel}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  disabled={generating}
-                  onClick={() => void handleQuickTurnaround("front", "t_pose")}
-                  className="rounded-lg border border-emerald-500/35 bg-[#0B0F18] px-2.5 py-1.5 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/15 disabled:opacity-40 transition-colors"
-                >
-                  Front (T-Pose)
-                </button>
-                <button
-                  type="button"
-                  disabled={generating}
-                  onClick={() => void handleQuickTurnaround("back")}
-                  className="rounded-lg border border-[#263149] bg-[#0B0F18] px-2.5 py-1.5 text-[11px] font-medium text-slate-200 hover:border-emerald-400/50 hover:text-emerald-200 disabled:opacity-40 transition-colors"
-                >
-                  Back View (180°)
-                </button>
-                <button
-                  type="button"
-                  disabled={generating}
-                  onClick={() => void handleQuickTurnaround("side_left")}
-                  className="rounded-lg border border-[#263149] bg-[#0B0F18] px-2.5 py-1.5 text-[11px] font-medium text-slate-200 hover:border-emerald-400/50 hover:text-emerald-200 disabled:opacity-40 transition-colors"
-                >
-                  Left Side (90°)
-                </button>
-                <button
-                  type="button"
-                  disabled={generating}
-                  onClick={() => void handleQuickTurnaround("side_right")}
-                  className="rounded-lg border border-[#263149] bg-[#0B0F18] px-2.5 py-1.5 text-[11px] font-medium text-slate-200 hover:border-emerald-400/50 hover:text-emerald-200 disabled:opacity-40 transition-colors"
-                >
-                  Right Side (90°)
-                </button>
-              </div>
-              <p className="text-[10px] text-slate-400 leading-snug">
-                Locks identity &amp; outfit from {activeVersion.version}. Enable{" "}
-                <strong className="text-slate-200">No Background</strong> +{" "}
-                <strong className="text-slate-200">T-Pose</strong> for clean 3D modeling exports.
-              </p>
-            </div>
-          )}
         </div>
 
-        {/* Right 8 Cols: Framing/Pose/BG Controls + Structured Crafter + Remix Tray */}
-        <div className="xl:col-span-8 flex flex-col justify-between space-y-4">
+        {/* Look Controls Column */}
+        <div
+          className={`${
+            stageOpenOnDesktop ? "xl:col-span-12" : "xl:col-span-8"
+          } flex flex-col justify-between space-y-4`}
+        >
+          {/* Direct Update + 3D Turnaround Side-by-Side Action Strip */}
+          {activeVersion && activeImageSrc && (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <form
+                onSubmit={(e) => void handleDirectEditSubmit(e)}
+                className="rounded-xl border border-indigo-500/35 bg-indigo-950/25 p-3 space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-indigo-200">
+                    <Wand2 className="h-3.5 w-3.5 text-indigo-400" />
+                    Direct Update to {activeVersion.version}
+                  </span>
+                  <span className="font-mono text-[10px] text-slate-400">
+                    -&gt; {nextVersion.version}
+                  </span>
+                </div>
+                <textarea
+                  rows={2}
+                  value={directEditText}
+                  onChange={(e) => setDirectEditText(e.target.value)}
+                  placeholder='e.g. "Remove the jacket, make her shirt a dirty light-grey, add worn lace-up boots"'
+                  className="w-full resize-none rounded-lg border border-[#28334D] bg-[#0B0F18] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={!directEditText.trim() || generating}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-40 transition-colors"
+                >
+                  {generating ? (
+                    <>
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                      {generatingStatus || "Applying update..."}
+                    </>
+                  ) : (
+                    <>
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Apply Direct Update ({nextVersion.version})
+                    </>
+                  )}
+                </button>
+              </form>
+
+              <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/15 p-3 flex flex-col justify-between space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-200">
+                    <RotateCw className="h-3.5 w-3.5 text-emerald-400" />
+                    3D Turnaround from {activeVersion.version}
+                  </span>
+                  <span className="text-[10px] text-slate-400">
+                    {LOOK_POSE_META[spec.pose].shortLabel} ·{" "}
+                    {LOOK_BACKGROUND_META[spec.backgroundMode].shortLabel}
+                  </span>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    disabled={generating}
+                    onClick={() => void handleQuickTurnaround("front", "t_pose")}
+                    className="rounded-lg border border-emerald-500/35 bg-[#0B0F18] px-2.5 py-1.5 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/15 disabled:opacity-40 transition-colors"
+                  >
+                    Front (T-Pose)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={generating}
+                    onClick={() => void handleQuickTurnaround("back")}
+                    className="rounded-lg border border-[#263149] bg-[#0B0F18] px-2.5 py-1.5 text-[11px] font-medium text-slate-200 hover:border-emerald-400/50 hover:text-emerald-200 disabled:opacity-40 transition-colors"
+                  >
+                    Back View (180°)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={generating}
+                    onClick={() => void handleQuickTurnaround("side_left")}
+                    className="rounded-lg border border-[#263149] bg-[#0B0F18] px-2.5 py-1.5 text-[11px] font-medium text-slate-200 hover:border-emerald-400/50 hover:text-emerald-200 disabled:opacity-40 transition-colors"
+                  >
+                    Left Side (90°)
+                  </button>
+                  <button
+                    type="button"
+                    disabled={generating}
+                    onClick={() => void handleQuickTurnaround("side_right")}
+                    className="rounded-lg border border-[#263149] bg-[#0B0F18] px-2.5 py-1.5 text-[11px] font-medium text-slate-200 hover:border-emerald-400/50 hover:text-emerald-200 disabled:opacity-40 transition-colors"
+                  >
+                    Right Side (90°)
+                  </button>
+                </div>
+                <p className="text-[10px] text-slate-400 leading-snug">
+                  Locks identity &amp; outfit from {activeVersion.version}. Use{" "}
+                  <strong className="text-slate-200">No Background</strong> +{" "}
+                  <strong className="text-slate-200">T-Pose</strong> for clean 3D exports.
+                </p>
+              </div>
+            </div>
+          )}
           {/* Row 1: Style + Framing / View / Pose / Background Controls */}
           <div className="rounded-xl border border-[#1E263A] bg-[#0B0F18] p-3.5 space-y-3">
             <div className="space-y-1.5">
