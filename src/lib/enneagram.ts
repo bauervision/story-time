@@ -401,7 +401,8 @@ export const LOOK_CAMERA_VIEW_META: Record<
   front: {
     label: "Front View",
     shortLabel: "Front",
-    promptCue: "Straight-on eye-level FRONT view facing directly toward the camera",
+    promptCue:
+      "STRICT straight-on symmetrical eye-level FRONT view: face, chest, both shoulders (level and parallel to the camera), hips, knees, and BOTH feet pointing directly forward toward the camera — NOT a 3/4 turn, NOT angled 45 degrees",
   },
   three_quarter_turn: {
     label: "3/4 Angle",

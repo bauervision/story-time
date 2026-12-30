@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { Modal } from "@/components/ui/Modal";
+import { ZoomableImage } from "@/components/codex/ZoomableImage";
 import { REMIX_ELEMENT_PRESETS } from "@/lib/constants";
 import {
   buildCharacterLookPrompt,
@@ -589,12 +590,8 @@ export function CharacterLookStudio({
     const poseLabel = poseToUse !== "natural" ? ` (${LOOK_POSE_META[poseToUse].shortLabel})` : "";
     const bgLabel = spec.backgroundMode === "no_background" ? " · No BG" : "";
 
-    updateSpec({
-      framing: "full_body",
-      cameraView: view,
-      pose: poseToUse,
-    });
-
+    // Do NOT overwrite the main Studio Camera Angle dropdown when clicking a one-off
+    // turnaround button, so subsequent Clean Fresh Renders stay on your chosen angle (e.g. Front).
     await runAiRender({
       specOverride: {
         framing: "full_body",
@@ -1589,8 +1586,8 @@ export function CharacterLookStudio({
                     {remixRefs.length > 0
                       ? `Render Remix ${nextVersion.version}`
                       : renderMode === "fresh"
-                        ? `Clean Fresh Render ${nextVersion.version}`
-                        : `Refine ${baseVersion?.version ?? ""} -> ${nextVersion.version}`}
+                        ? `Clean Fresh ${LOOK_CAMERA_VIEW_META[spec.cameraView].shortLabel} ${nextVersion.version}`
+                        : `Refine ${baseVersion?.version ?? ""} (${LOOK_CAMERA_VIEW_META[spec.cameraView].shortLabel}) -> ${nextVersion.version}`}
                   </>
                 )}
               </button>
@@ -1905,22 +1902,19 @@ export function CharacterLookStudio({
       >
         {inspectedVersion && inspectedSpecSnap && (
           <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
-            {/* Left Full-Body Preview */}
+            {/* Left Full-Body Zoomable Preview */}
             <div className="md:col-span-5">
-              <div className="aspect-[3/4] w-full overflow-hidden rounded-xl border border-[#242F47] bg-[#070A11] flex items-center justify-center">
-                {inspectedImageSrc ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={inspectedImageSrc}
-                    alt={`${character.name} ${inspectedVersion.version}`}
-                    className="h-full w-full object-contain"
-                  />
-                ) : (
-                  <div className="p-6 text-center text-xs text-slate-400">
-                    Saved prompt blueprint (no image attached).
-                  </div>
-                )}
-              </div>
+              {inspectedImageSrc ? (
+                <ZoomableImage
+                  src={inspectedImageSrc}
+                  alt={`${character.name} ${inspectedVersion.version}`}
+                  className="aspect-[3/4] w-full border border-[#242F47] p-1.5"
+                />
+              ) : (
+                <div className="aspect-[3/4] w-full overflow-hidden rounded-xl border border-[#242F47] bg-[#070A11] flex items-center justify-center p-6 text-center text-xs text-slate-400">
+                  Saved prompt blueprint (no image attached).
+                </div>
+              )}
             </div>
 
             {/* Right Metadata, Notes & Lineage */}

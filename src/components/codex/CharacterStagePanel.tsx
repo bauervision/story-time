@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { Modal } from "@/components/ui/Modal";
+import { ZoomableImage } from "@/components/codex/ZoomableImage";
 import {
   createEmptyLookSpec,
   LOOK_BACKGROUND_META,
@@ -438,14 +439,11 @@ export function CharacterStagePanel({
         }
       >
         {displayedStageSrc && (
-          <div className="flex h-[68dvh] w-full items-center justify-center rounded-xl bg-[radial-gradient(ellipse_at_50%_42%,_rgba(56,74,112,0.34)_0%,_rgba(11,15,24,0.92)_68%,_#070A11_100%)] p-3">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={displayedStageSrc}
-              alt={`${character.name || "Character"} full-size`}
-              className="max-h-full max-w-full object-contain rounded-lg drop-shadow-[0_18px_36px_rgba(0,0,0,0.7)]"
-            />
-          </div>
+          <ZoomableImage
+            src={displayedStageSrc}
+            alt={`${character.name || "Character"} full-size`}
+            className="h-[72dvh] w-full p-2"
+          />
         )}
       </Modal>
     </aside>
