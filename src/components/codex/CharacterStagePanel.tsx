@@ -62,7 +62,7 @@ export function CharacterStagePanel({
   const [cutoutCache, setCutoutCache] = useState<
     Record<string, { src: string; isFullRes: boolean }>
   >({});
-  const [stageBackdrop, setStageBackdrop] = useState<"studio" | "grid" | "raw">("studio");
+  const [stageBackdrop, setStageBackdrop] = useState<"raw" | "alpha">("raw");
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
 
@@ -97,10 +97,10 @@ export function CharacterStagePanel({
   const activeSnap = activeVersion ? normalizeSpec(activeVersion.specSnapshot) : null;
   const isCutout = activeSnap?.backgroundMode !== "world_scene";
 
-  // Produce a trimmed alpha cutout for Studio/No-BG renders. Always upgrade to full-res
-  // as soon as IndexedDB finishes loading so the stage never stays stuck on the 240px thumbnail.
+  // Only compute an alpha cutout preview when the user explicitly toggles to Alpha mode.
+  // Default Raw mode shows the untouched native HD render with zero hair/shadow extraction artifacts.
   useEffect(() => {
-    if (!activeVersion || !activeSrc || !isCutout) return;
+    if (!activeVersion || !activeSrc || !isCutout || stageBackdrop !== "alpha") return;
     const cached = cutoutCache[activeVersion.id];
     if (cached && (cached.isFullRes || !hasFullRes)) return;
 
@@ -116,10 +116,10 @@ export function CharacterStagePanel({
     return () => {
       cancelled = true;
     };
-  }, [activeVersion, activeSrc, hasFullRes, isCutout, cutoutCache]);
+  }, [activeVersion, activeSrc, hasFullRes, isCutout, stageBackdrop, cutoutCache]);
 
   const displayedStageSrc =
-    activeVersion && isCutout && stageBackdrop !== "raw"
+    activeVersion && isCutout && stageBackdrop === "alpha"
       ? (cutoutCache[activeVersion.id]?.src ?? activeSrc)
       : activeSrc;
 
@@ -264,9 +264,8 @@ export function CharacterStagePanel({
             <div className="inline-flex items-center rounded-md border border-[#232D42] bg-[#0E1320] p-0.5 text-[9px] font-semibold">
               {(
                 [
-                  { id: "studio", label: "Studio" },
-                  { id: "grid", label: "Alpha" },
-                  { id: "raw", label: "Raw" },
+                  { id: "raw", label: "Original" },
+                  { id: "alpha", label: "Cutout" },
                 ] as const
               ).map((opt) => (
                 <button
@@ -290,7 +289,7 @@ export function CharacterStagePanel({
       {/* Full-Height Unobstructed Character Viewport (head-to-shoes visible with ZERO scrolling!) */}
       <div
         style={
-          isCutout && stageBackdrop === "grid"
+          isCutout && stageBackdrop === "alpha"
             ? {
                 backgroundImage:
                   "linear-gradient(45deg, #171e2e 25%, transparent 25%), linear-gradient(-45deg, #171e2e 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #171e2e 75%), linear-gradient(-45deg, transparent 75%, #171e2e 75%)",
@@ -299,11 +298,7 @@ export function CharacterStagePanel({
               }
             : undefined
         }
-        className={`relative flex-1 min-h-0 w-full p-2.5 flex items-center justify-center overflow-hidden ${
-          isCutout && stageBackdrop === "studio"
-            ? "bg-[radial-gradient(ellipse_at_50%_42%,_rgba(56,74,112,0.34)_0%,_rgba(11,15,24,0.92)_68%,_#070A11_100%)]"
-            : "bg-[#070A11]"
-        }`}
+        className="relative flex-1 min-h-0 w-full p-2 flex items-center justify-center overflow-hidden bg-[#0A0E16]"
       >
         {displayedStageSrc ? (
           <button
@@ -316,7 +311,7 @@ export function CharacterStagePanel({
             <img
               src={displayedStageSrc}
               alt={`${character.name || "Character"} full-height render (${activeVersion?.version})`}
-              className="h-full w-full object-contain drop-shadow-[0_18px_32px_rgba(0,0,0,0.65)] transition-transform duration-150 group-hover:scale-[1.01]"
+              className="h-full w-full object-contain rounded-xl transition-transform duration-150 group-hover:scale-[1.01]"
             />
           </button>
         ) : (

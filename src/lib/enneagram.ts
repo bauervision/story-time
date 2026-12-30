@@ -473,10 +473,10 @@ export const LOOK_BACKGROUND_META: Record<
       "Clean, uniform solid dark slate-grey (#262C3A) seamless concept-art studio backdrop with soft neutral lighting and no background clutter, scenery, or props",
   },
   no_background: {
-    label: "No Background (Dark Cutout)",
+    label: "No Background (Dark Studio)",
     shortLabel: "No BG",
     promptCue:
-      "Isolated character on a completely flat, solid, uniform deep midnight navy-slate background (#0E131F) with ZERO scenery, ZERO environment, ZERO floor props, ZERO vignette, ZERO drop shadows on the backdrop, and crisp clean silhouette edges (NO white glow or bright rim outline) for effortless alpha extraction and 3D modeling import",
+      "Isolated character on a completely flat, solid, uniform deep midnight navy-slate background (#0E131F) from edge to edge and corner to corner, with ZERO scenery, ZERO environment, ZERO floor props, ZERO corner lens flare, ZERO light leaks, ZERO spotlight vignette, and ZERO drop shadows on the backdrop",
   },
 };
 
