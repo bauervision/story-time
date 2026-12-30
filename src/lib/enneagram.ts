@@ -574,11 +574,15 @@ export function buildCharacterLookPrompt(params: {
 
   if (baseVersionLabel && editInstruction?.trim()) {
     lines.push(
-      `DIRECT ITERATIVE UPDATE FROM ATTACHED BASE IMAGE [${baseVersionLabel}]:\nKeep the EXACT same character identity, facial structure, age, hair color, body proportions, and untouched details from [${baseVersionLabel}], and apply these exact requested updates/rotations:\n- ${editInstruction.trim()}`,
+      `DIRECT ITERATIVE UPDATE FROM ATTACHED BASE IMAGE [${baseVersionLabel}]:\nKeep the same character identity, facial structure, age, hair color, body proportions, and untouched details from [${baseVersionLabel}], and apply these exact requested updates:\n- ${editInstruction.trim()}\nCRITICAL QUALITY RULE: Re-render from scratch at maximum crisp high-definition photographic fidelity (sharp individual hair strands, clear eyes, natural skin texture, crisp fabric weave, rich balanced contrast). Do NOT copy any softness, haze, washed-out contrast, compression blur, or corner light flares from the reference image.`,
     );
   } else if (baseVersionLabel) {
     lines.push(
-      `STRICT CHARACTER TURNAROUND CONSISTENCY FROM ATTACHED BASE IMAGE [${baseVersionLabel}]:\nRender the EXACT same character (identical face, hair, body build, proportions, height, and clothing/gear) shown in [${baseVersionLabel}], rotated/posed strictly to match the Framing, Camera View, Pose, and Background specified above.`,
+      `STRICT CHARACTER TURNAROUND CONSISTENCY FROM ATTACHED BASE IMAGE [${baseVersionLabel}]:\nRender the exact same character (identical face, hair, body build, proportions, height, and clothing/gear) shown in [${baseVersionLabel}], rotated/posed strictly to match the Framing, Camera View, Pose, and Background specified above.\nCRITICAL QUALITY RULE: Re-render cleanly at maximum crisp high-definition clarity (sharp hair, crisp eyes, clean fabric texture, balanced contrast). Do NOT copy haze, blur, or corner artifacts from the reference image.`,
+    );
+  } else {
+    lines.push(
+      `QUALITY STANDARD: Render cleanly at maximum crisp high-definition concept-art fidelity with sharp eyes, natural skin texture, distinct hair strands, tactile fabric weave, and clean balanced contrast (never foggy, muddy, or washed-out).`,
     );
   }
 

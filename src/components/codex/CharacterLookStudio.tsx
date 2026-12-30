@@ -114,7 +114,8 @@ export function CharacterLookStudio({
   const [bumpMode, setBumpMode] = useState<"minor" | "major">("minor");
   const [versionLabel, setVersionLabel] = useState("");
   const [directEditText, setDirectEditText] = useState("");
-  const [keepActiveLikeness, setKeepActiveLikeness] = useState(true);
+  const [renderMode, setRenderMode] = useState<"fresh" | "refine">("fresh");
+  const [baseAnchorId, setBaseAnchorId] = useState<string>("");
   const [remixRefs, setRemixRefs] = useState<LookRemixReference[]>([]);
   const [generating, setGenerating] = useState(false);
   const [generatingStatus, setGeneratingStatus] = useState("");
@@ -134,6 +135,7 @@ export function CharacterLookStudio({
   useEffect(() => {
     setRemixRefs([]);
     setDirectEditText("");
+    setBaseAnchorId("");
     setError(null);
     setInspectVersionId(null);
   }, [character.id]);
@@ -219,6 +221,36 @@ export function CharacterLookStudio({
     ? (fullImages[inspectedVersion.id] ?? inspectedVersion.thumbnailDataUrl)
     : null;
 
+  const imageVersions = useMemo(
+    () => versions.filter((v) => Boolean(v.thumbnailDataUrl || fullImages[v.id])),
+    [versions, fullImages],
+  );
+
+  // Explicit base anchor for Refine / Direct Edit / 3D Turnaround (prevents blind multi-hop chains)
+  const baseVersion = useMemo(() => {
+    if (baseAnchorId) {
+      const explicit = imageVersions.find((v) => v.id === baseAnchorId);
+      if (explicit) return explicit;
+    }
+    return activeVersion;
+  }, [baseAnchorId, imageVersions, activeVersion]);
+
+  // Estimate how many chained img2img hops deep a version is so we can warn before quality decays
+  const baseChainDepth = useMemo(() => {
+    if (!baseVersion) return 0;
+    let depth = 0;
+    let current: CharacterLookVersion | undefined = baseVersion;
+    const seen = new Set<string>();
+    while (current && current.remixRefs.length > 0 && depth < 12) {
+      const parentId: string | undefined = current.remixRefs[0]?.versionId;
+      if (!parentId || seen.has(parentId)) break;
+      seen.add(parentId);
+      depth++;
+      current = versions.find((v) => v.id === parentId);
+    }
+    return depth;
+  }, [baseVersion, versions]);
+
   const compiledPrompt = useMemo(
     () =>
       buildCharacterLookPrompt({
@@ -230,8 +262,10 @@ export function CharacterLookStudio({
         remixRefs,
         editInstruction: directEditText.trim() || undefined,
         baseVersionLabel:
-          activeVersion && activeImageSrc && (keepActiveLikeness || directEditText.trim())
-            ? activeVersion.version
+          baseVersion &&
+          activeImageSrc &&
+          (renderMode === "refine" || Boolean(directEditText.trim()))
+            ? baseVersion.version
             : undefined,
       }),
     [
@@ -242,9 +276,9 @@ export function CharacterLookStudio({
       spec,
       remixRefs,
       directEditText,
-      activeVersion,
+      baseVersion,
       activeImageSrc,
-      keepActiveLikeness,
+      renderMode,
     ],
   );
 
@@ -405,10 +439,11 @@ export function CharacterLookStudio({
       ...spec,
       ...(options?.specOverride ?? {}),
     };
-    const editNote = (options?.editInstruction ?? directEditText).trim();
+    const editNote = (options?.editInstruction ?? "").trim();
+    const targetBase = baseVersion ?? activeVersion;
     const attachBase =
-      Boolean(activeVersion && activeImageSrc) &&
-      (options?.useActiveAsBase ?? (keepActiveLikeness || Boolean(editNote)));
+      Boolean(targetBase) &&
+      (options?.useActiveAsBase ?? (renderMode === "refine" || Boolean(editNote)));
 
     const statusTag = options?.customLabel || nextVersion.version;
     setGeneratingStatus(`Rendering ${statusTag}...`);
@@ -420,12 +455,12 @@ export function CharacterLookStudio({
         imageDataUrl: string | null;
       } | null = null;
 
-      if (attachBase && activeVersion) {
-        const baseImg = await resolveVersionImage(activeVersion);
+      if (attachBase && targetBase) {
+        const baseImg = await resolveVersionImage(targetBase);
         if (baseImg) {
           baseReference = {
-            versionId: activeVersion.id,
-            versionLabel: activeVersion.version,
+            versionId: targetBase.id,
+            versionLabel: targetBase.version,
             imageDataUrl: baseImg,
           };
         }
@@ -919,11 +954,27 @@ export function CharacterLookStudio({
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-indigo-200">
                     <Wand2 className="h-3.5 w-3.5 text-indigo-400" />
-                    Direct Update to {activeVersion.version}
+                    Direct Update to {baseVersion?.version ?? activeVersion.version}
                   </span>
-                  <span className="font-mono text-[10px] text-slate-400">
-                    -&gt; {nextVersion.version}
-                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {imageVersions.length > 1 && (
+                      <select
+                        aria-label="Choose base version for edits and turnarounds"
+                        value={baseVersion?.id ?? ""}
+                        onChange={(e) => setBaseAnchorId(e.target.value)}
+                        className="rounded border border-[#2C3754] bg-[#0B0F18] px-1.5 py-0.5 font-mono text-[10px] text-indigo-200 focus:border-indigo-400 focus:outline-none"
+                      >
+                        {[...imageVersions].reverse().map((v) => (
+                          <option key={v.id} value={v.id}>
+                            Base: {v.version}
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <span className="font-mono text-[10px] text-slate-400">
+                      -&gt; {nextVersion.version}
+                    </span>
+                  </div>
                 </div>
                 <textarea
                   rows={2}
@@ -955,7 +1006,7 @@ export function CharacterLookStudio({
                 <div className="flex items-center justify-between gap-2">
                   <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-200">
                     <RotateCw className="h-3.5 w-3.5 text-emerald-400" />
-                    3D Turnaround from {activeVersion.version}
+                    3D Turnaround from {baseVersion?.version ?? activeVersion.version}
                   </span>
                   <span className="text-[10px] text-slate-400">
                     {LOOK_POSE_META[spec.pose].shortLabel} ·{" "}
@@ -997,11 +1048,40 @@ export function CharacterLookStudio({
                   </button>
                 </div>
                 <p className="text-[10px] text-slate-400 leading-snug">
-                  Locks identity &amp; outfit from {activeVersion.version}. Use{" "}
-                  <strong className="text-slate-200">No Background</strong> +{" "}
-                  <strong className="text-slate-200">T-Pose</strong> for clean 3D exports.
+                  Locks identity &amp; outfit from {baseVersion?.version ?? activeVersion.version}.
+                  Pick a sharp base version above to avoid multi-edit blur.
                 </p>
               </div>
+            </div>
+          )}
+
+          {/* Generation-Decay Guardrail Notice when chaining 3+ image-to-image hops */}
+          {baseVersion && baseChainDepth >= 3 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/35 bg-amber-950/25 px-3.5 py-2 text-[11px] text-amber-100">
+              <span>
+                <strong>Quality Tip:</strong>{" "}
+                <span className="font-mono text-amber-200">{baseVersion.version}</span> is{" "}
+                {baseChainDepth} image-edits deep — chaining too many passes softens skin &amp;
+                contrast. Run a <strong>Clean Fresh Pass</strong> below for a razor-sharp new hero
+                base, or pick an earlier sharp base version.
+              </span>
+              <button
+                type="button"
+                disabled={generating}
+                onClick={() => {
+                  setRenderMode("fresh");
+                  setBumpMode("major");
+                  void runAiRender({
+                    useActiveAsBase: false,
+                    editInstruction: "",
+                    customLabel: `Fresh ${LOOK_CAMERA_VIEW_META[spec.cameraView].shortLabel}`,
+                    makeActive: true,
+                  });
+                }}
+                className="rounded-lg bg-amber-500/20 border border-amber-400/45 px-2.5 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-500/30 transition-colors shrink-0"
+              >
+                Clean Fresh Pass ({computeNextLookVersion(versions, "major").version})
+              </button>
             </div>
           )}
           {/* Row 1: Style + Framing / View / Pose / Background Controls */}
@@ -1497,23 +1577,46 @@ export function CharacterLookStudio({
                     <Wand2 className="h-3.5 w-3.5" />
                     {remixRefs.length > 0
                       ? `Render Remix ${nextVersion.version}`
-                      : `Generate ${LOOK_CAMERA_VIEW_META[spec.cameraView].shortLabel} ${nextVersion.version}`}
+                      : renderMode === "fresh"
+                        ? `Clean Fresh Render ${nextVersion.version}`
+                        : `Refine ${baseVersion?.version ?? ""} -> ${nextVersion.version}`}
                   </>
                 )}
               </button>
             </div>
 
-            {activeVersion && activeImageSrc && (
-              <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={keepActiveLikeness}
-                  onChange={(e) => setKeepActiveLikeness(e.target.checked)}
-                  className="rounded border-slate-600 bg-[#0B0F18] accent-indigo-500"
-                />
-                Keep face &amp; identity consistent with active render ({activeVersion.version})
-                when generating new angles or iterations
-              </label>
+            {baseVersion && activeImageSrc && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#1A2132]">
+                <div className="inline-flex items-center rounded-lg border border-[#263149] bg-[#121725] p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => setRenderMode("fresh")}
+                    className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                      renderMode === "fresh"
+                        ? "bg-emerald-500/20 text-emerald-200"
+                        : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    Clean Fresh Pass (Sharpest)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRenderMode("refine")}
+                    className={`rounded-md px-2.5 py-1 font-medium transition-colors ${
+                      renderMode === "refine"
+                        ? "bg-indigo-500/25 text-indigo-200"
+                        : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    Refine From {baseVersion.version}
+                  </button>
+                </div>
+                <span className="text-[10px] text-slate-400">
+                  {renderMode === "fresh"
+                    ? "Generates a brand-new HD pass from your specs — zero inherited blur or layering."
+                    : `Uses ${baseVersion.version} as visual reference to preserve likeness.`}
+                </span>
+              </div>
             )}
 
             {!aiStatus.configured && aiStatus.checked && (
