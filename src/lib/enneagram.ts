@@ -5,6 +5,10 @@ import type {
   EnneagramInstinct,
   EnneagramNumber,
   LookArtStyle,
+  LookBackgroundMode,
+  LookCameraView,
+  LookFraming,
+  LookPose,
   LookRemixReference,
   StoryWorld,
 } from "@/types/story";
@@ -368,6 +372,114 @@ export function createEmptyEnneagram(): CharacterEnneagram {
   };
 }
 
+export const LOOK_FRAMING_META: Record<
+  LookFraming,
+  { label: string; shortLabel: string; promptCue: string }
+> = {
+  full_body: {
+    label: "Full Body (Head-to-Toe)",
+    shortLabel: "Full Body",
+    promptCue:
+      "FULL-BODY standing character view from the top of the head all the way down to boots/shoes touching the ground, centered with comfortable margin above the head and below the feet (do NOT crop knees, shins, feet, or hands)",
+  },
+  three_quarter: {
+    label: "3/4 Body",
+    shortLabel: "3/4 Body",
+    promptCue: "Three-quarter length character shot framed from head to mid-thigh/knees",
+  },
+  bust_portrait: {
+    label: "Close Portrait",
+    shortLabel: "Portrait",
+    promptCue: "Close-up head-and-shoulders character portrait focusing on face and expression",
+  },
+};
+
+export const LOOK_CAMERA_VIEW_META: Record<
+  LookCameraView,
+  { label: string; shortLabel: string; promptCue: string }
+> = {
+  front: {
+    label: "Front View",
+    shortLabel: "Front",
+    promptCue: "Straight-on eye-level FRONT view facing directly toward the camera",
+  },
+  three_quarter_turn: {
+    label: "3/4 Angle",
+    shortLabel: "3/4 Turn",
+    promptCue: "Natural 3/4 turn angle showing depth of face and silhouette",
+  },
+  side_left: {
+    label: "Left Side Profile (90°)",
+    shortLabel: "Left Side",
+    promptCue:
+      "Strict orthographic 90-degree LEFT SIDE PROFILE view facing to the viewer's left, showing exact side silhouette, posture, nose/jaw profile, and clothing side details for 3D character turnaround modeling",
+  },
+  side_right: {
+    label: "Right Side Profile (90°)",
+    shortLabel: "Right Side",
+    promptCue:
+      "Strict orthographic 90-degree RIGHT SIDE PROFILE view facing to the viewer's right, showing exact side silhouette, posture, nose/jaw profile, and clothing side details for 3D character turnaround modeling",
+  },
+  back: {
+    label: "Back View (180°)",
+    shortLabel: "Back",
+    promptCue:
+      "Strict orthographic 180-degree BACK view facing directly away from the camera, clearly showing rear hair, shoulders, back of clothing, belt/gear details, and boots for 3D character turnaround modeling",
+  },
+};
+
+export const LOOK_POSE_META: Record<
+  LookPose,
+  { label: string; shortLabel: string; promptCue: string }
+> = {
+  natural: {
+    label: "Natural Standing",
+    shortLabel: "Natural",
+    promptCue: "Relaxed, grounded natural standing posture with arms resting naturally",
+  },
+  t_pose: {
+    label: "T-Pose (3D Modeling)",
+    shortLabel: "T-Pose",
+    promptCue:
+      "Strict symmetrical 3D modeling T-POSE: both arms extended straight out horizontally to the left and right at shoulder height, palms facing downward with fingers straight, legs straight and slightly apart, neutral level head, zero perspective distortion, wide framing so both hands and fingertips fit completely inside the frame",
+  },
+  a_pose: {
+    label: "A-Pose (3D Modeling)",
+    shortLabel: "A-Pose",
+    promptCue:
+      "Strict symmetrical 3D modeling A-POSE: arms relaxed straight at a 45-degree angle away from the torso, hands open and relaxed, feet shoulder-width apart facing forward, neutral level head for clean rigging reference",
+  },
+  action: {
+    label: "Dynamic / Story Pose",
+    shortLabel: "Dynamic",
+    promptCue:
+      "Expressive, story-driven stance reflecting the character's personality and readiness",
+  },
+};
+
+export const LOOK_BACKGROUND_META: Record<
+  LookBackgroundMode,
+  { label: string; shortLabel: string; promptCue: string }
+> = {
+  world_scene: {
+    label: "World Scene",
+    shortLabel: "World BG",
+    promptCue: "Atmospheric environment background grounded naturally in the story world",
+  },
+  studio_neutral: {
+    label: "Studio Neutral",
+    shortLabel: "Studio Grey",
+    promptCue:
+      "Clean, uniform solid mid-grey (#808080) seamless concept-art studio backdrop with soft even lighting and no background clutter, scenery, or props",
+  },
+  no_background: {
+    label: "No Background (Cutout)",
+    shortLabel: "No BG",
+    promptCue:
+      "Isolated character on a completely flat, solid pure white (#FFFFFF) seamless empty background with ZERO scenery, ZERO environment, ZERO floor props, ZERO drop shadows on the backdrop, and crisp clean silhouette edges for effortless background removal and 3D modeling import",
+  },
+};
+
 export function createEmptyLookSpec(): CharacterLookSpec {
   return {
     ageRange: "",
@@ -377,6 +489,10 @@ export function createEmptyLookSpec(): CharacterLookSpec {
     clothingStyle: "",
     distinctiveDetails: "",
     artStyle: "cinematic_portrait",
+    framing: "full_body",
+    cameraView: "front",
+    pose: "natural",
+    backgroundMode: "world_scene",
     lightingMood: "",
     extraPrompt: "",
     worldConflictOverride: "",
@@ -418,22 +534,61 @@ export function buildCharacterLookPrompt(params: {
   world?: StoryWorld | null;
   spec: CharacterLookSpec;
   remixRefs: LookRemixReference[];
+  editInstruction?: string;
+  baseVersionLabel?: string;
 }): string {
-  const { character, storyTitle, storyGenre, world, spec, remixRefs } = params;
+  const {
+    character,
+    storyTitle,
+    storyGenre,
+    world,
+    spec,
+    remixRefs,
+    editInstruction,
+    baseVersionLabel,
+  } = params;
   const styleMeta = LOOK_ART_STYLE_META[spec.artStyle] ?? LOOK_ART_STYLE_META.cinematic_portrait;
+  const framingMeta = LOOK_FRAMING_META[spec.framing ?? "full_body"] ?? LOOK_FRAMING_META.full_body;
+  const viewMeta = LOOK_CAMERA_VIEW_META[spec.cameraView ?? "front"] ?? LOOK_CAMERA_VIEW_META.front;
+  const poseMeta = LOOK_POSE_META[spec.pose ?? "natural"] ?? LOOK_POSE_META.natural;
+  const bgMeta =
+    LOOK_BACKGROUND_META[spec.backgroundMode ?? "world_scene"] ?? LOOK_BACKGROUND_META.world_scene;
+
   const enneaDef = character.enneagram?.type ? ENNEAGRAM_TYPES[character.enneagram.type] : null;
   const roleLabel = CHARACTER_ROLE_LABELS[character.role] ?? character.role;
   const worldSummary = formatWorldSummaryForPrompt(world);
+  const isModelingSheet =
+    spec.pose === "t_pose" ||
+    spec.pose === "a_pose" ||
+    spec.cameraView === "side_left" ||
+    spec.cameraView === "side_right" ||
+    spec.cameraView === "back";
 
   const lines: string[] = [
-    `Create a single-character 3:4 portrait illustration for fiction writing reference (no text, no watermark, no split panels, no borders).`,
-    `Style: ${styleMeta.promptCue}.`,
-    `Story setting/genre: "${storyTitle}" (${storyGenre || "Fiction"}).`,
+    `Create a single-character concept art sheet image for fiction writing & character design (STRICTLY ONE single figure, no text labels, no watermarks, no split panels, no grid lines, no frames).`,
+    `Framing & Camera: ${framingMeta.promptCue}. ${viewMeta.promptCue}.`,
+    `Pose: ${poseMeta.promptCue}.`,
+    `Background: ${bgMeta.promptCue}.`,
+    `Visual Style: ${styleMeta.promptCue}.${isModelingSheet ? " Keep proportions anatomically consistent, evenly lit, and clean for 3D character modeling reference." : ""}`,
   ];
+
+  if (baseVersionLabel && editInstruction?.trim()) {
+    lines.push(
+      `DIRECT ITERATIVE UPDATE FROM ATTACHED BASE IMAGE [${baseVersionLabel}]:\nKeep the EXACT same character identity, facial structure, age, hair color, body proportions, and untouched details from [${baseVersionLabel}], and apply these exact requested updates/rotations:\n- ${editInstruction.trim()}`,
+    );
+  } else if (baseVersionLabel) {
+    lines.push(
+      `STRICT CHARACTER TURNAROUND CONSISTENCY FROM ATTACHED BASE IMAGE [${baseVersionLabel}]:\nRender the EXACT same character (identical face, hair, body build, proportions, height, and clothing/gear) shown in [${baseVersionLabel}], rotated/posed strictly to match the Framing, Camera View, Pose, and Background specified above.`,
+    );
+  }
+
+  lines.push(`Story setting/genre: "${storyTitle}" (${storyGenre || "Fiction"}).`);
 
   if (worldSummary) {
     lines.push(
-      `Story World & Environment (wardrobe, materials, background hints, and atmosphere must stay grounded in this world):\n- ${worldSummary}`,
+      spec.backgroundMode === "world_scene"
+        ? `Story World & Environment (wardrobe, materials, background, and atmosphere must stay grounded in this world):\n- ${worldSummary}`
+        : `Story World (apply to wardrobe, materials, and gear design ONLY — keep the background strictly as requested above):\n- ${worldSummary}`,
     );
   }
 
@@ -457,7 +612,11 @@ export function buildCharacterLookPrompt(params: {
     spec.hair ? `Hair: ${spec.hair}` : "",
     spec.clothingStyle ? `Wardrobe: ${spec.clothingStyle}` : "",
     spec.distinctiveDetails ? `Distinctive details/props: ${spec.distinctiveDetails}` : "",
-    spec.lightingMood ? `Lighting & atmosphere: ${spec.lightingMood}` : "",
+    spec.backgroundMode === "world_scene" && spec.lightingMood
+      ? `Lighting & atmosphere: ${spec.lightingMood}`
+      : spec.backgroundMode !== "world_scene"
+        ? "Lighting: Clean, even neutral studio lighting for clear texture and silhouette readability"
+        : "",
   ].filter(Boolean);
 
   if (physicalParts.length > 0) {
@@ -472,7 +631,7 @@ export function buildCharacterLookPrompt(params: {
       )
       .join("\n");
     lines.push(
-      `Cross-version remix instructions (synthesize into one cohesive portrait of the same character):\n${remixInstructions}`,
+      `Cross-version remix instructions (synthesize into one cohesive render of the same character):\n${remixInstructions}`,
     );
   }
 

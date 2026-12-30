@@ -44,6 +44,14 @@ const lookSpecSchema = z
         "editorial_illustration",
       ])
       .default("cinematic_portrait"),
+    framing: z.enum(["full_body", "three_quarter", "bust_portrait"]).default("full_body"),
+    cameraView: z
+      .enum(["front", "three_quarter_turn", "side_left", "side_right", "back"])
+      .default("front"),
+    pose: z.enum(["natural", "t_pose", "a_pose", "action"]).default("natural"),
+    backgroundMode: z
+      .enum(["world_scene", "studio_neutral", "no_background"])
+      .default("world_scene"),
     lightingMood: z.string().default(""),
     extraPrompt: z.string().default(""),
     worldConflictOverride: z.string().optional().default(""),

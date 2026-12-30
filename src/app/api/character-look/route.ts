@@ -6,6 +6,10 @@ import type {
   EnneagramInstinct,
   EnneagramNumber,
   LookArtStyle,
+  LookBackgroundMode,
+  LookCameraView,
+  LookFraming,
+  LookPose,
   StoryWorld,
   WorldSettingPreset,
   WorldTechLevel,
@@ -99,10 +103,27 @@ const lookRequestSchema = z.object({
         "editorial_illustration",
       ])
       .default("cinematic_portrait"),
+    framing: z.enum(["full_body", "three_quarter", "bust_portrait"]).default("full_body"),
+    cameraView: z
+      .enum(["front", "three_quarter_turn", "side_left", "side_right", "back"])
+      .default("front"),
+    pose: z.enum(["natural", "t_pose", "a_pose", "action"]).default("natural"),
+    backgroundMode: z
+      .enum(["world_scene", "studio_neutral", "no_background"])
+      .default("world_scene"),
     lightingMood: z.string().max(240).default(""),
     extraPrompt: z.string().max(1000).default(""),
     worldConflictOverride: z.string().max(600).optional().default(""),
   }),
+  editInstruction: z.string().max(1000).optional().default(""),
+  baseReference: z
+    .object({
+      versionId: z.string().max(80),
+      versionLabel: z.string().max(40),
+      imageDataUrl: z.string().max(4_500_000).nullable().optional(),
+    })
+    .nullable()
+    .optional(),
   remixRefs: z
     .array(
       z.object({
@@ -200,7 +221,16 @@ export async function POST(request: Request) {
     );
   }
 
-  const { storyTitle, storyGenre, world, character, spec, remixRefs } = parsed.data;
+  const {
+    storyTitle,
+    storyGenre,
+    world,
+    character,
+    spec,
+    remixRefs,
+    editInstruction,
+    baseReference,
+  } = parsed.data;
   const normalizedWorld: StoryWorld | null = world
     ? {
         settingPreset: world.settingPreset as WorldSettingPreset,
@@ -236,12 +266,18 @@ export async function POST(request: Request) {
     spec: {
       ...spec,
       artStyle: spec.artStyle as LookArtStyle,
+      framing: spec.framing as LookFraming,
+      cameraView: spec.cameraView as LookCameraView,
+      pose: spec.pose as LookPose,
+      backgroundMode: spec.backgroundMode as LookBackgroundMode,
     },
     remixRefs: remixRefs.map((r) => ({
       versionId: r.versionId,
       versionLabel: r.versionLabel,
       takeWhat: r.takeWhat,
     })),
+    editInstruction,
+    baseVersionLabel: baseReference?.versionLabel,
   });
 
   if (!apiKey) {
@@ -257,6 +293,24 @@ export async function POST(request: Request) {
   }
 
   const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
+
+  // Attach Base Reference image first when directing an iterative update or 3D turnaround angle
+  if (baseReference?.imageDataUrl) {
+    const parsedBase = parseDataUrl(baseReference.imageDataUrl);
+    if (parsedBase) {
+      parts.push({
+        text: editInstruction?.trim()
+          ? `Base Reference Image [${baseReference.versionLabel}] — keep this character's exact identity and apply the requested edit: ${editInstruction.trim()}`
+          : `Base Reference Image [${baseReference.versionLabel}] — keep this character's exact identity, face, hair, build, and outfit while rendering the requested turnaround view/pose.`,
+      });
+      parts.push({
+        inlineData: {
+          mimeType: parsedBase.mimeType,
+          data: parsedBase.data,
+        },
+      });
+    }
+  }
 
   for (const ref of remixRefs) {
     if (!ref.imageDataUrl) continue;
@@ -275,6 +329,12 @@ export async function POST(request: Request) {
 
   parts.push({ text: promptUsed });
 
+  // Use 1:1 square framing for Front/Back T-Pose so outstretched hands never get cropped horizontally;
+  // use 3:4 tall framing for standard full-body, A-pose, and side profile views.
+  const needsWideTposeFrame =
+    spec.pose === "t_pose" && (spec.cameraView === "front" || spec.cameraView === "back");
+  const aspectRatio = needsWideTposeFrame ? "1:1" : "3:4";
+
   try {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
     const response = await fetch(endpoint, {
@@ -288,7 +348,7 @@ export async function POST(request: Request) {
         generationConfig: {
           responseModalities: ["TEXT", "IMAGE"],
           imageConfig: {
-            aspectRatio: "3:4",
+            aspectRatio,
           },
         },
       }),

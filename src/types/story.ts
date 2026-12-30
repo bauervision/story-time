@@ -26,6 +26,14 @@ export type LookArtStyle =
   | "noir_charcoal"
   | "editorial_illustration";
 
+export type LookFraming = "full_body" | "three_quarter" | "bust_portrait";
+
+export type LookCameraView = "front" | "three_quarter_turn" | "side_left" | "side_right" | "back";
+
+export type LookPose = "natural" | "t_pose" | "a_pose" | "action";
+
+export type LookBackgroundMode = "world_scene" | "studio_neutral" | "no_background";
+
 export interface CharacterLookSpec {
   ageRange: string;
   buildAndHeight: string;
@@ -34,6 +42,10 @@ export interface CharacterLookSpec {
   clothingStyle: string;
   distinctiveDetails: string;
   artStyle: LookArtStyle;
+  framing: LookFraming;
+  cameraView: LookCameraView;
+  pose: LookPose;
+  backgroundMode: LookBackgroundMode;
   lightingMood: string;
   extraPrompt: string;
   worldConflictOverride?: string;

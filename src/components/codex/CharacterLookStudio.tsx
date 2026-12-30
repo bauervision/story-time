@@ -3,9 +3,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   AlertTriangle,
+  Box,
   Check,
   CheckCircle2,
   Copy,
+  Download,
   Expand,
   Globe,
   History,
@@ -14,6 +16,8 @@ import {
   Loader2,
   Palette,
   RefreshCw,
+  RotateCw,
+  Scissors,
   Sparkles,
   Upload,
   Wand2,
@@ -27,10 +31,15 @@ import {
   computeNextLookVersion,
   createEmptyLookSpec,
   LOOK_ART_STYLE_META,
+  LOOK_BACKGROUND_META,
+  LOOK_CAMERA_VIEW_META,
+  LOOK_FRAMING_META,
+  LOOK_POSE_META,
 } from "@/lib/enneagram";
 import {
   compressPortraitDataUrl,
   deleteLookImage,
+  exportTransparentPngDataUrl,
   loadLookImage,
   saveLookImage,
 } from "@/lib/image-store";
@@ -45,6 +54,10 @@ import type {
   CharacterLookVersion,
   CharacterProfile,
   LookArtStyle,
+  LookBackgroundMode,
+  LookCameraView,
+  LookFraming,
+  LookPose,
   LookRemixReference,
   StoryProject,
 } from "@/types/story";
@@ -56,21 +69,39 @@ interface CharacterLookStudioProps {
   onJumpToWorld?: () => void;
 }
 
+function normalizeSpec(raw?: Partial<CharacterLookSpec> | null): CharacterLookSpec {
+  const base = createEmptyLookSpec();
+  return {
+    ...base,
+    ...(raw ?? {}),
+    framing: raw?.framing ?? "full_body",
+    cameraView: raw?.cameraView ?? "front",
+    pose: raw?.pose ?? "natural",
+    backgroundMode: raw?.backgroundMode ?? "world_scene",
+  };
+}
+
+function sanitizeFilename(input: string): string {
+  return (
+    input
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "character"
+  );
+}
+
 export function CharacterLookStudio({
   story,
   character,
   onUpdateCharacter,
   onJumpToWorld,
 }: CharacterLookStudioProps) {
-  const spec: CharacterLookSpec = character.lookSpec ?? createEmptyLookSpec();
+  const spec = useMemo(() => normalizeSpec(character.lookSpec), [character.lookSpec]);
   const versions = useMemo(() => character.lookVersions ?? [], [character.lookVersions]);
   const world = story.world ?? createEmptyWorld();
   const worldReady = isWorldConfigured(world);
   const worldPreset = WORLD_PRESETS[world.settingPreset] ?? WORLD_PRESETS.custom;
   const worldConflicts = useMemo(() => detectWorldLookConflicts(world, spec), [world, spec]);
-  const [showOverrideInput, setShowOverrideInput] = useState(
-    Boolean(spec.worldConflictOverride?.trim()),
-  );
 
   const [aiStatus, setAiStatus] = useState<{
     checked: boolean;
@@ -80,19 +111,27 @@ export function CharacterLookStudio({
 
   const [bumpMode, setBumpMode] = useState<"minor" | "major">("minor");
   const [versionLabel, setVersionLabel] = useState("");
+  const [directEditText, setDirectEditText] = useState("");
+  const [keepActiveLikeness, setKeepActiveLikeness] = useState(true);
   const [remixRefs, setRemixRefs] = useState<LookRemixReference[]>([]);
   const [generating, setGenerating] = useState(false);
+  const [generatingStatus, setGeneratingStatus] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [exportingId, setExportingId] = useState<string | null>(null);
+  const [showOverrideInput, setShowOverrideInput] = useState(
+    Boolean(spec.worldConflictOverride?.trim()),
+  );
 
   // Full-resolution cache from IndexedDB for versions of this character
   const [fullImages, setFullImages] = useState<Record<string, string>>({});
   const [inspectVersionId, setInspectVersionId] = useState<string | null>(null);
   const uploadInputRef = useRef<HTMLInputElement>(null);
 
-  // Reset remix tray when switching characters
+  // Reset transient controls when switching characters
   useEffect(() => {
     setRemixRefs([]);
+    setDirectEditText("");
     setError(null);
     setInspectVersionId(null);
   }, [character.id]);
@@ -121,7 +160,7 @@ export function CharacterLookStudio({
     };
   }, []);
 
-  // Load full-resolution renders from IndexedDB for active / inspected version
+  // Load full-resolution renders from IndexedDB for versions
   useEffect(() => {
     let cancelled = false;
     const keysToLoad = versions
@@ -170,6 +209,14 @@ export function CharacterLookStudio({
     [versions, inspectVersionId],
   );
 
+  const activeImageSrc = activeVersion
+    ? (fullImages[activeVersion.id] ?? activeVersion.thumbnailDataUrl)
+    : null;
+
+  const inspectedImageSrc = inspectedVersion
+    ? (fullImages[inspectedVersion.id] ?? inspectedVersion.thumbnailDataUrl)
+    : null;
+
   const compiledPrompt = useMemo(
     () =>
       buildCharacterLookPrompt({
@@ -179,9 +226,34 @@ export function CharacterLookStudio({
         world,
         spec,
         remixRefs,
+        editInstruction: directEditText.trim() || undefined,
+        baseVersionLabel:
+          activeVersion && activeImageSrc && (keepActiveLikeness || directEditText.trim())
+            ? activeVersion.version
+            : undefined,
       }),
-    [character, story.title, story.genre, world, spec, remixRefs],
+    [
+      character,
+      story.title,
+      story.genre,
+      world,
+      spec,
+      remixRefs,
+      directEditText,
+      activeVersion,
+      activeImageSrc,
+      keepActiveLikeness,
+    ],
   );
+
+  function updateSpec(patch: Partial<CharacterLookSpec>) {
+    onUpdateCharacter(character.id, {
+      lookSpec: {
+        ...spec,
+        ...patch,
+      },
+    });
+  }
 
   function appendSpecValue(
     field: "clothingStyle" | "distinctiveDetails" | "lightingMood",
@@ -196,14 +268,18 @@ export function CharacterLookStudio({
     updateSpec({ [field]: `${current}; ${suggestion}` });
   }
 
-  function updateSpec(patch: Partial<CharacterLookSpec>) {
-    onUpdateCharacter(character.id, {
-      lookSpec: {
-        ...spec,
-        ...patch,
-      },
+  function apply3dModelingPreset() {
+    updateSpec({
+      framing: "full_body",
+      pose: "t_pose",
+      backgroundMode: "no_background",
     });
   }
+
+  const is3dPresetActive =
+    spec.framing === "full_body" &&
+    (spec.pose === "t_pose" || spec.pose === "a_pose") &&
+    spec.backgroundMode === "no_background";
 
   function addVersionToRemix(version: CharacterLookVersion) {
     setRemixRefs((prev) => {
@@ -239,12 +315,25 @@ export function CharacterLookStudio({
     setRemixRefs((prev) => prev.filter((r) => r.versionId !== versionId));
   }
 
+  async function resolveVersionImage(version: CharacterLookVersion): Promise<string | null> {
+    if (fullImages[version.id]) return fullImages[version.id]!;
+    if (version.imageStorageKey) {
+      const loaded = await loadLookImage(version.imageStorageKey);
+      if (loaded) return loaded;
+    }
+    return version.thumbnailDataUrl ?? null;
+  }
+
   async function commitNewVersion(params: {
     rawImageDataUrl: string | null;
     promptUsed: string;
     source: "ai" | "upload" | "blueprint";
     model: string;
+    specUsed: CharacterLookSpec;
+    customLabel?: string;
+    lineageRefs?: LookRemixReference[];
     notes?: string;
+    makeActive?: boolean;
   }) {
     const versionId = `look-${crypto.randomUUID().slice(0, 8)}`;
     let thumbnailDataUrl: string | null = null;
@@ -260,19 +349,29 @@ export function CharacterLookStudio({
       setFullImages((prev) => ({ ...prev, [versionId]: fullDataUrl }));
     }
 
+    const viewShort = LOOK_CAMERA_VIEW_META[params.specUsed.cameraView].shortLabel;
+    const poseShort =
+      params.specUsed.pose !== "natural"
+        ? ` · ${LOOK_POSE_META[params.specUsed.pose].shortLabel}`
+        : "";
+    const bgShort = params.specUsed.backgroundMode === "no_background" ? " · No BG" : "";
+
+    const defaultLabel =
+      params.customLabel?.trim() ||
+      versionLabel.trim() ||
+      (remixRefs.length > 0
+        ? `Remix (${remixRefs.map((r) => r.versionLabel).join(" + ")})`
+        : `${viewShort}${poseShort}${bgShort}`);
+
     const entry: CharacterLookVersion = {
       id: versionId,
       version: nextVersion.version,
       major: nextVersion.major,
       minor: nextVersion.minor,
-      label:
-        versionLabel.trim() ||
-        (remixRefs.length > 0
-          ? `Remix (${remixRefs.map((r) => r.versionLabel).join(" + ")})`
-          : LOOK_ART_STYLE_META[spec.artStyle].shortLabel),
+      label: defaultLabel,
       promptUsed: params.promptUsed,
-      specSnapshot: { ...spec },
-      remixRefs: remixRefs.map((r) => ({ ...r })),
+      specSnapshot: { ...params.specUsed },
+      remixRefs: params.lineageRefs ?? remixRefs.map((r) => ({ ...r })),
       thumbnailDataUrl,
       imageStorageKey,
       source: params.source,
@@ -282,28 +381,58 @@ export function CharacterLookStudio({
     };
 
     const nextList = [...versions, entry];
+    const shouldActivate = params.makeActive ?? Boolean(thumbnailDataUrl);
     onUpdateCharacter(character.id, {
       lookVersions: nextList,
-      activeLookVersionId: thumbnailDataUrl ? entry.id : character.activeLookVersionId,
+      activeLookVersionId: shouldActivate ? entry.id : character.activeLookVersionId,
     });
     setVersionLabel("");
   }
 
-  async function handleGenerateAiLook() {
+  async function runAiRender(options?: {
+    specOverride?: Partial<CharacterLookSpec>;
+    editInstruction?: string;
+    useActiveAsBase?: boolean;
+    customLabel?: string;
+    makeActive?: boolean;
+  }) {
     setGenerating(true);
     setError(null);
 
+    const effectiveSpec: CharacterLookSpec = {
+      ...spec,
+      ...(options?.specOverride ?? {}),
+    };
+    const editNote = (options?.editInstruction ?? directEditText).trim();
+    const attachBase =
+      Boolean(activeVersion && activeImageSrc) &&
+      (options?.useActiveAsBase ?? (keepActiveLikeness || Boolean(editNote)));
+
+    const statusTag = options?.customLabel || nextVersion.version;
+    setGeneratingStatus(`Rendering ${statusTag}...`);
+
     try {
+      let baseReference: {
+        versionId: string;
+        versionLabel: string;
+        imageDataUrl: string | null;
+      } | null = null;
+
+      if (attachBase && activeVersion) {
+        const baseImg = await resolveVersionImage(activeVersion);
+        if (baseImg) {
+          baseReference = {
+            versionId: activeVersion.id,
+            versionLabel: activeVersion.version,
+            imageDataUrl: baseImg,
+          };
+        }
+      }
+
       const resolvedRemixRefs = await Promise.all(
         remixRefs.map(async (ref) => {
           const match = versions.find((v) => v.id === ref.versionId);
-          let img: string | null = fullImages[ref.versionId] ?? null;
-          if (!img && match?.imageStorageKey) {
-            img = await loadLookImage(match.imageStorageKey);
-          }
-          if (!img && match?.thumbnailDataUrl) {
-            img = match.thumbnailDataUrl;
-          }
+          const img = match ? await resolveVersionImage(match) : null;
           return {
             versionId: ref.versionId,
             versionLabel: ref.versionLabel,
@@ -332,8 +461,10 @@ export function CharacterLookStudio({
               customNotes: "",
             },
           },
-          spec,
+          spec: effectiveSpec,
           remixRefs: resolvedRemixRefs,
+          editInstruction: editNote,
+          baseReference,
         }),
       });
 
@@ -346,21 +477,105 @@ export function CharacterLookStudio({
       };
 
       if (!response.ok || !payload.imageDataUrl) {
-        setError(payload.error ?? "Could not generate character portrait.");
+        setError(payload.error ?? "Could not generate character render.");
         return;
       }
+
+      const lineageRefs: LookRemixReference[] = [
+        ...(baseReference
+          ? [
+              {
+                versionId: baseReference.versionId,
+                versionLabel: baseReference.versionLabel,
+                takeWhat: editNote
+                  ? `Direct update: ${editNote}`
+                  : `Turnaround (${LOOK_CAMERA_VIEW_META[effectiveSpec.cameraView].shortLabel} · ${LOOK_POSE_META[effectiveSpec.pose].shortLabel})`,
+              },
+            ]
+          : []),
+        ...remixRefs.filter((r) => r.versionId !== baseReference?.versionId),
+      ];
 
       await commitNewVersion({
         rawImageDataUrl: payload.imageDataUrl,
         promptUsed: payload.promptUsed ?? compiledPrompt,
         source: "ai",
         model: payload.model ?? aiStatus.model,
-        notes: payload.modelNote ?? "",
+        specUsed: effectiveSpec,
+        customLabel: options?.customLabel,
+        lineageRefs,
+        notes: editNote || payload.modelNote || "",
+        makeActive: options?.makeActive ?? true,
       });
+
+      if (editNote && !options?.specOverride) {
+        setDirectEditText("");
+      }
     } catch {
       setError("Network error while calling /api/character-look.");
     } finally {
       setGenerating(false);
+      setGeneratingStatus("");
+    }
+  }
+
+  async function handleDirectEditSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    if (!directEditText.trim() || generating) return;
+    await runAiRender({
+      editInstruction: directEditText.trim(),
+      useActiveAsBase: true,
+      customLabel:
+        directEditText.trim().length > 28
+          ? `${directEditText.trim().slice(0, 26)}...`
+          : directEditText.trim(),
+      makeActive: true,
+    });
+  }
+
+  async function handleQuickTurnaround(view: LookCameraView, poseOverride?: LookPose) {
+    if (!activeVersion || generating) return;
+    const poseToUse = poseOverride ?? spec.pose;
+    const viewLabel = LOOK_CAMERA_VIEW_META[view].shortLabel;
+    const poseLabel = poseToUse !== "natural" ? ` (${LOOK_POSE_META[poseToUse].shortLabel})` : "";
+    const bgLabel = spec.backgroundMode === "no_background" ? " · No BG" : "";
+
+    updateSpec({
+      framing: "full_body",
+      cameraView: view,
+      pose: poseToUse,
+    });
+
+    await runAiRender({
+      specOverride: {
+        framing: "full_body",
+        cameraView: view,
+        pose: poseToUse,
+      },
+      editInstruction: "",
+      useActiveAsBase: true,
+      customLabel: `${viewLabel}${poseLabel}${bgLabel}`,
+      // Keep the front hero render active when generating side/back reference sheets
+      makeActive: view === "front",
+    });
+  }
+
+  async function handleDownloadVersion(version: CharacterLookVersion, transparent: boolean) {
+    const src = await resolveVersionImage(version);
+    if (!src) return;
+    setExportingId(`${version.id}:${transparent ? "alpha" : "raw"}`);
+    try {
+      const outputUrl = transparent ? await exportTransparentPngDataUrl(src) : src;
+      const snap = normalizeSpec(version.specSnapshot);
+      const baseName = sanitizeFilename(character.name || "character");
+      const suffix = `${version.version}-${snap.cameraView}-${snap.pose}${transparent ? "-transparent" : ""}`;
+      const ext = outputUrl.startsWith("data:image/png") ? "png" : "jpg";
+      const link = document.createElement("a");
+      link.href = outputUrl;
+      link.download = `${baseName}-${suffix}.${ext}`;
+      link.click();
+    } finally {
+      setExportingId(null);
     }
   }
 
@@ -385,6 +600,7 @@ export function CharacterLookStudio({
       promptUsed: compiledPrompt,
       source: "upload",
       model: "Uploaded Reference",
+      specUsed: spec,
     });
   }
 
@@ -395,12 +611,13 @@ export function CharacterLookStudio({
       promptUsed: compiledPrompt,
       source: "blueprint",
       model: "Look Blueprint",
+      specUsed: spec,
     });
   }
 
   function handleLoadSpecsFromVersion(version: CharacterLookVersion) {
     onUpdateCharacter(character.id, {
-      lookSpec: { ...version.specSnapshot },
+      lookSpec: normalizeSpec(version.specSnapshot),
     });
   }
 
@@ -444,18 +661,13 @@ export function CharacterLookStudio({
     }
   }
 
-  const activeImageSrc = activeVersion
-    ? (fullImages[activeVersion.id] ?? activeVersion.thumbnailDataUrl)
-    : null;
-
-  const inspectedImageSrc = inspectedVersion
-    ? (fullImages[inspectedVersion.id] ?? inspectedVersion.thumbnailDataUrl)
-    : null;
+  const activeSpecSnap = activeVersion ? normalizeSpec(activeVersion.specSnapshot) : null;
+  const inspectedSpecSnap = inspectedVersion ? normalizeSpec(inspectedVersion.specSnapshot) : null;
 
   return (
     <section
       id="codex-look"
-      className="rounded-2xl border border-[#222B3F] bg-[#101522] p-4 sm:p-5 space-y-5"
+      className="rounded-2xl border border-[#222B3F] bg-[#101522] p-4 sm:p-5 space-y-4"
     >
       {/* Studio Header */}
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -466,7 +678,7 @@ export function CharacterLookStudio({
             </span>
             <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-sky-300">
               <Palette className="h-3.5 w-3.5" />
-              Character Look Studio &amp; Version Archive
+              Character Look Studio &amp; 3D Turnaround Archive
             </h3>
             {aiStatus.checked && (
               <span
@@ -481,12 +693,24 @@ export function CharacterLookStudio({
             )}
           </div>
           <p className="text-xs text-slate-400">
-            Craft visual details, render versioned portraits, and remix elements across older
-            versions (e.g. hair from v1.3 + lighting from v2.3).
+            Renders full-body character sheets by default. Direct iterative updates, generate Front
+            / Side / Back T-Pose turnarounds with No Background, and export PNGs for 3D modeling.
           </p>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={apply3dModelingPreset}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors ${
+              is3dPresetActive
+                ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200"
+                : "border-[#263149] bg-[#141A29] text-slate-200 hover:border-emerald-400/60 hover:text-emerald-200"
+            }`}
+          >
+            <Box className="h-3.5 w-3.5 text-emerald-400" />
+            3D T-Pose + No BG
+          </button>
           <button
             type="button"
             onClick={() => void handleCopyPrompt()}
@@ -587,45 +811,81 @@ export function CharacterLookStudio({
         )
       )}
 
-      {/* Main 2-Column Studio: Active Portrait Preview + Visual Crafter */}
+      {/* Main 2-Column Studio: Active Full-Body Preview + Visual Crafter */}
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-5">
-        {/* Left: Active Character Portrait Card */}
+        {/* Left 4 Cols: Active Full-Body Preview + Direct Update + 3D Turnaround Bar */}
         <div className="xl:col-span-4 flex flex-col gap-3">
-          <div className="relative aspect-[3/4] w-full overflow-hidden rounded-2xl border border-[#242F47] bg-[#0A0E17] flex items-center justify-center">
+          <div className="relative aspect-[3/4] w-full overflow-hidden rounded-2xl border border-[#242F47] bg-[#070A11] flex items-center justify-center">
             {activeImageSrc ? (
               <>
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={activeImageSrc}
-                  alt={`${character.name} active portrait (${activeVersion?.version})`}
-                  className="h-full w-full object-cover"
+                  alt={`${character.name} active look (${activeVersion?.version})`}
+                  className="h-full w-full object-contain"
                 />
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/45 to-transparent p-3.5 flex items-end justify-between gap-2">
+                <div className="absolute top-2.5 left-2.5 flex flex-wrap items-center gap-1">
+                  {activeSpecSnap && (
+                    <>
+                      <span className="rounded-md bg-black/75 backdrop-blur px-1.5 py-0.5 text-[10px] font-medium text-slate-200">
+                        {LOOK_FRAMING_META[activeSpecSnap.framing].shortLabel}
+                      </span>
+                      <span className="rounded-md bg-black/75 backdrop-blur px-1.5 py-0.5 text-[10px] font-medium text-sky-200">
+                        {LOOK_CAMERA_VIEW_META[activeSpecSnap.cameraView].shortLabel}
+                      </span>
+                      {activeSpecSnap.pose !== "natural" && (
+                        <span className="rounded-md bg-emerald-500/85 px-1.5 py-0.5 text-[10px] font-bold text-slate-950">
+                          {LOOK_POSE_META[activeSpecSnap.pose].shortLabel}
+                        </span>
+                      )}
+                      {activeSpecSnap.backgroundMode === "no_background" && (
+                        <span className="rounded-md bg-indigo-500/85 px-1.5 py-0.5 text-[10px] font-bold text-white">
+                          No BG
+                        </span>
+                      )}
+                    </>
+                  )}
+                </div>
+
+                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/90 via-black/55 to-transparent p-3 flex items-end justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-1.5">
-                      <span className="rounded-md bg-indigo-500/85 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                      <span className="rounded-md bg-indigo-500/90 px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
                         {activeVersion?.version}
                       </span>
                       <span className="truncate text-xs font-semibold text-white">
-                        {activeVersion?.label || "Active Portrait"}
+                        {activeVersion?.label || "Active Look"}
                       </span>
                     </div>
-                    {activeVersion && activeVersion.remixRefs.length > 0 && (
-                      <p className="mt-0.5 truncate text-[10px] text-indigo-200">
-                        Remixed from{" "}
-                        {activeVersion.remixRefs.map((r) => r.versionLabel).join(" + ")}
-                      </p>
-                    )}
                   </div>
                   {activeVersion && (
-                    <button
-                      type="button"
-                      onClick={() => setInspectVersionId(activeVersion.id)}
-                      aria-label="Inspect full portrait"
-                      className="rounded-lg bg-black/60 p-1.5 text-slate-200 hover:bg-indigo-600 hover:text-white transition-colors shrink-0"
-                    >
-                      <Expand className="h-3.5 w-3.5" />
-                    </button>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleDownloadVersion(
+                            activeVersion,
+                            activeSpecSnap?.backgroundMode === "no_background",
+                          )
+                        }
+                        title={
+                          activeSpecSnap?.backgroundMode === "no_background"
+                            ? "Download Transparent PNG for 3D modeling"
+                            : "Download image"
+                        }
+                        className="rounded-lg bg-black/65 p-1.5 text-slate-200 hover:bg-emerald-600 hover:text-white transition-colors"
+                      >
+                        <Download className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setInspectVersionId(activeVersion.id)}
+                        aria-label="Inspect full look"
+                        className="rounded-lg bg-black/65 p-1.5 text-slate-200 hover:bg-indigo-600 hover:text-white transition-colors"
+                      >
+                        <Expand className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   )}
                 </div>
               </>
@@ -638,57 +898,218 @@ export function CharacterLookStudio({
                   <ImagePlus className="h-6 w-6 text-slate-400" />
                 </div>
                 <div className="space-y-1">
-                  <p className="text-xs font-semibold text-slate-200">No Rendered Portrait Yet</p>
+                  <p className="text-xs font-semibold text-slate-200">No Full-Body Render Yet</p>
                   <p className="text-[11px] text-slate-400 leading-relaxed">
                     Craft {character.name || "your character"}&apos;s features on the right, then
-                    generate an AI look or upload a reference image.
+                    render a full-body look (head-to-toe) or upload a reference image.
                   </p>
                 </div>
               </div>
             )}
           </div>
 
-          {activeVersion && activeVersion.remixRefs.length > 0 && (
-            <div className="rounded-xl border border-indigo-500/25 bg-indigo-500/10 px-3 py-2 text-[11px] text-indigo-100 space-y-1">
-              <div className="font-semibold text-indigo-300">
-                Active Look Lineage ({activeVersion.version})
+          {/* Direct Iterative Edit Box (appears once a look exists) */}
+          {activeVersion && activeImageSrc && (
+            <form
+              onSubmit={(e) => void handleDirectEditSubmit(e)}
+              className="rounded-xl border border-indigo-500/35 bg-indigo-950/25 p-3 space-y-2"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-indigo-200">
+                  <Wand2 className="h-3.5 w-3.5 text-indigo-400" />
+                  Direct Update to {activeVersion.version}
+                </span>
+                <span className="font-mono text-[10px] text-slate-400">
+                  -&gt; {nextVersion.version}
+                </span>
               </div>
-              {activeVersion.remixRefs.map((ref) => (
-                <div key={ref.versionId} className="text-slate-300">
-                  <span className="font-mono text-indigo-300">{ref.versionLabel}</span>:{" "}
-                  {ref.takeWhat}
-                </div>
-              ))}
+              <textarea
+                rows={2}
+                value={directEditText}
+                onChange={(e) => setDirectEditText(e.target.value)}
+                placeholder='e.g. "Remove the jacket, make her shirt a dirty light-grey, add worn lace-up boots"'
+                className="w-full resize-none rounded-lg border border-[#28334D] bg-[#0B0F18] px-2.5 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={!directEditText.trim() || generating}
+                className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-40 transition-colors"
+              >
+                {generating ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    {generatingStatus || "Applying update..."}
+                  </>
+                ) : (
+                  <>
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Apply Direct Update ({nextVersion.version})
+                  </>
+                )}
+              </button>
+            </form>
+          )}
+
+          {/* One-Click 3D Turnaround Sheet Generator */}
+          {activeVersion && activeImageSrc && (
+            <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/15 p-3 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-emerald-200">
+                  <RotateCw className="h-3.5 w-3.5 text-emerald-400" />
+                  3D Turnaround from {activeVersion.version}
+                </span>
+                <span className="text-[10px] text-slate-400">
+                  {LOOK_POSE_META[spec.pose].shortLabel} ·{" "}
+                  {LOOK_BACKGROUND_META[spec.backgroundMode].shortLabel}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-1.5">
+                <button
+                  type="button"
+                  disabled={generating}
+                  onClick={() => void handleQuickTurnaround("front", "t_pose")}
+                  className="rounded-lg border border-emerald-500/35 bg-[#0B0F18] px-2.5 py-1.5 text-[11px] font-medium text-emerald-200 hover:bg-emerald-500/15 disabled:opacity-40 transition-colors"
+                >
+                  Front (T-Pose)
+                </button>
+                <button
+                  type="button"
+                  disabled={generating}
+                  onClick={() => void handleQuickTurnaround("back")}
+                  className="rounded-lg border border-[#263149] bg-[#0B0F18] px-2.5 py-1.5 text-[11px] font-medium text-slate-200 hover:border-emerald-400/50 hover:text-emerald-200 disabled:opacity-40 transition-colors"
+                >
+                  Back View (180°)
+                </button>
+                <button
+                  type="button"
+                  disabled={generating}
+                  onClick={() => void handleQuickTurnaround("side_left")}
+                  className="rounded-lg border border-[#263149] bg-[#0B0F18] px-2.5 py-1.5 text-[11px] font-medium text-slate-200 hover:border-emerald-400/50 hover:text-emerald-200 disabled:opacity-40 transition-colors"
+                >
+                  Left Side (90°)
+                </button>
+                <button
+                  type="button"
+                  disabled={generating}
+                  onClick={() => void handleQuickTurnaround("side_right")}
+                  className="rounded-lg border border-[#263149] bg-[#0B0F18] px-2.5 py-1.5 text-[11px] font-medium text-slate-200 hover:border-emerald-400/50 hover:text-emerald-200 disabled:opacity-40 transition-colors"
+                >
+                  Right Side (90°)
+                </button>
+              </div>
+              <p className="text-[10px] text-slate-400 leading-snug">
+                Locks identity &amp; outfit from {activeVersion.version}. Enable{" "}
+                <strong className="text-slate-200">No Background</strong> +{" "}
+                <strong className="text-slate-200">T-Pose</strong> for clean 3D modeling exports.
+              </p>
             </div>
           )}
         </div>
 
-        {/* Right: Structured Visual Crafter + Remix Tray + Generate Controls */}
+        {/* Right 8 Cols: Framing/Pose/BG Controls + Structured Crafter + Remix Tray */}
         <div className="xl:col-span-8 flex flex-col justify-between space-y-4">
-          {/* Art Style Pills */}
-          <div className="space-y-1.5">
-            <label className="block text-[11px] font-medium text-slate-400">
-              Visual Rendering Style
-            </label>
-            <div className="flex flex-wrap gap-1.5">
-              {(Object.keys(LOOK_ART_STYLE_META) as LookArtStyle[]).map((styleKey) => {
-                const meta = LOOK_ART_STYLE_META[styleKey];
-                const active = spec.artStyle === styleKey;
-                return (
-                  <button
-                    key={styleKey}
-                    type="button"
-                    onClick={() => updateSpec({ artStyle: styleKey })}
-                    className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition-colors ${
-                      active
-                        ? "border-sky-400/60 bg-sky-500/20 text-sky-100"
-                        : "border-[#232D42] bg-[#0B0F18] text-slate-400 hover:border-[#32405E] hover:text-slate-200"
-                    }`}
-                  >
-                    {meta.label}
-                  </button>
-                );
-              })}
+          {/* Row 1: Style + Framing / View / Pose / Background Controls */}
+          <div className="rounded-xl border border-[#1E263A] bg-[#0B0F18] p-3.5 space-y-3">
+            <div className="space-y-1.5">
+              <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                Visual Rendering Style
+              </label>
+              <div className="flex flex-wrap gap-1.5">
+                {(Object.keys(LOOK_ART_STYLE_META) as LookArtStyle[]).map((styleKey) => {
+                  const meta = LOOK_ART_STYLE_META[styleKey];
+                  const active = spec.artStyle === styleKey;
+                  return (
+                    <button
+                      key={styleKey}
+                      type="button"
+                      onClick={() => updateSpec({ artStyle: styleKey })}
+                      className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
+                        active
+                          ? "border-sky-400/60 bg-sky-500/20 text-sky-100"
+                          : "border-[#232D42] bg-[#101522] text-slate-400 hover:border-[#32405E] hover:text-slate-200"
+                      }`}
+                    >
+                      {meta.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 pt-2 border-t border-[#1A2132]">
+              <div>
+                <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                  Framing
+                </label>
+                <select
+                  aria-label="Character framing"
+                  value={spec.framing}
+                  onChange={(e) => updateSpec({ framing: e.target.value as LookFraming })}
+                  className="w-full rounded-lg border border-[#242E44] bg-[#121725] px-2.5 py-1.5 text-xs text-slate-100 focus:border-sky-400 focus:outline-none"
+                >
+                  {(Object.keys(LOOK_FRAMING_META) as LookFraming[]).map((k) => (
+                    <option key={k} value={k}>
+                      {LOOK_FRAMING_META[k].label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                  Camera Angle
+                </label>
+                <select
+                  aria-label="Camera angle"
+                  value={spec.cameraView}
+                  onChange={(e) => updateSpec({ cameraView: e.target.value as LookCameraView })}
+                  className="w-full rounded-lg border border-[#242E44] bg-[#121725] px-2.5 py-1.5 text-xs text-slate-100 focus:border-sky-400 focus:outline-none"
+                >
+                  {(Object.keys(LOOK_CAMERA_VIEW_META) as LookCameraView[]).map((k) => (
+                    <option key={k} value={k}>
+                      {LOOK_CAMERA_VIEW_META[k].label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                  Pose
+                </label>
+                <select
+                  aria-label="Character pose"
+                  value={spec.pose}
+                  onChange={(e) => updateSpec({ pose: e.target.value as LookPose })}
+                  className="w-full rounded-lg border border-[#242E44] bg-[#121725] px-2.5 py-1.5 text-xs text-slate-100 focus:border-sky-400 focus:outline-none"
+                >
+                  {(Object.keys(LOOK_POSE_META) as LookPose[]).map((k) => (
+                    <option key={k} value={k}>
+                      {LOOK_POSE_META[k].label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400 mb-1">
+                  Background
+                </label>
+                <select
+                  aria-label="Background mode"
+                  value={spec.backgroundMode}
+                  onChange={(e) =>
+                    updateSpec({ backgroundMode: e.target.value as LookBackgroundMode })
+                  }
+                  className="w-full rounded-lg border border-[#242E44] bg-[#121725] px-2.5 py-1.5 text-xs text-slate-100 focus:border-sky-400 focus:outline-none"
+                >
+                  {(Object.keys(LOOK_BACKGROUND_META) as LookBackgroundMode[]).map((k) => (
+                    <option key={k} value={k}>
+                      {LOOK_BACKGROUND_META[k].label}
+                    </option>
+                  ))}
+                </select>
+              </div>
             </div>
           </div>
 
@@ -738,10 +1159,11 @@ export function CharacterLookStudio({
                 className="w-full rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-sky-400 focus:outline-none"
               />
             </div>
+
             <div className="sm:col-span-2 space-y-1.5">
               <div className="flex items-center justify-between gap-2">
                 <label className="block text-[11px] font-medium text-slate-400">
-                  Wardrobe &amp; Silhouette
+                  Wardrobe, Footwear &amp; Silhouette
                 </label>
                 {worldReady && (
                   <span className="text-[10px] text-slate-500">
@@ -755,8 +1177,8 @@ export function CharacterLookStudio({
                 onChange={(e) => updateSpec({ clothingStyle: e.target.value })}
                 placeholder={
                   worldReady
-                    ? `e.g. ${worldPreset.curatedWardrobe[0] ?? "Weathered travel coat"}...`
-                    : "e.g. Weathered navy wool coat, brass buttons..."
+                    ? `e.g. ${worldPreset.curatedWardrobe[0] ?? "Weathered travel coat & boots"}...`
+                    : "e.g. Dirty light-grey henley, worn cargo trousers, scuffed leather boots..."
                 }
                 className="w-full rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-sky-400 focus:outline-none"
               />
@@ -816,7 +1238,10 @@ export function CharacterLookStudio({
 
             <div className="space-y-1.5">
               <label className="block text-[11px] font-medium text-slate-400">
-                Lighting &amp; Atmosphere
+                Lighting &amp; Atmosphere{" "}
+                {spec.backgroundMode !== "world_scene" && (
+                  <span className="text-[10px] text-slate-500">(Neutral studio when No BG)</span>
+                )}
               </label>
               <input
                 type="text"
@@ -829,20 +1254,22 @@ export function CharacterLookStudio({
                 }
                 className="w-full rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-sky-400 focus:outline-none"
               />
-              {worldReady && worldPreset.curatedLighting.length > 0 && (
-                <div className="flex flex-wrap gap-1">
-                  {worldPreset.curatedLighting.slice(0, 3).map((item) => (
-                    <button
-                      key={item}
-                      type="button"
-                      onClick={() => updateSpec({ lightingMood: item })}
-                      className="rounded-md border border-[#20293D] bg-[#0B0F18] px-2 py-0.5 text-[10px] text-slate-400 hover:border-sky-400/45 hover:text-slate-200 transition-colors text-left"
-                    >
-                      {item}
-                    </button>
-                  ))}
-                </div>
-              )}
+              {worldReady &&
+                spec.backgroundMode === "world_scene" &&
+                worldPreset.curatedLighting.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {worldPreset.curatedLighting.slice(0, 3).map((item) => (
+                      <button
+                        key={item}
+                        type="button"
+                        onClick={() => updateSpec({ lightingMood: item })}
+                        className="rounded-md border border-[#20293D] bg-[#0B0F18] px-2 py-0.5 text-[10px] text-slate-400 hover:border-sky-400/45 hover:text-slate-200 transition-colors text-left"
+                      >
+                        {item}
+                      </button>
+                    ))}
+                  </div>
+                )}
             </div>
 
             <div className="sm:col-span-2">
@@ -853,7 +1280,7 @@ export function CharacterLookStudio({
                 type="text"
                 value={spec.extraPrompt}
                 onChange={(e) => updateSpec({ extraPrompt: e.target.value })}
-                placeholder="Any extra camera angle, palette, or mood note..."
+                placeholder="Any extra proportions, palette, or texture notes..."
                 className="w-full rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-sky-400 focus:outline-none"
               />
             </div>
@@ -919,7 +1346,7 @@ export function CharacterLookStudio({
               {(showOverrideInput || Boolean(spec.worldConflictOverride?.trim())) && (
                 <div className="pt-1">
                   <label className="block text-[10px] font-semibold uppercase tracking-wider text-amber-200/80 mb-1">
-                    Intentional Story Contrast (Sent to AI Portrait Renderer)
+                    Intentional Story Contrast (Sent to AI Renderer)
                   </label>
                   <input
                     type="text"
@@ -1044,8 +1471,8 @@ export function CharacterLookStudio({
                 type="text"
                 value={versionLabel}
                 onChange={(e) => setVersionLabel(e.target.value)}
-                placeholder={`Label for ${nextVersion.version} (e.g. Harbor rain study)...`}
-                className="flex-1 min-w-[160px] rounded-lg border border-[#242E44] bg-[#121725] px-3 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+                placeholder={`Label for ${nextVersion.version} (optional)...`}
+                className="flex-1 min-w-[150px] rounded-lg border border-[#242E44] bg-[#121725] px-3 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
               />
 
               <button
@@ -1061,28 +1488,41 @@ export function CharacterLookStudio({
               <button
                 type="button"
                 disabled={generating}
-                onClick={() => void handleGenerateAiLook()}
+                onClick={() => void runAiRender()}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-indigo-600 to-sky-600 px-4 py-2 text-xs font-semibold text-white hover:from-indigo-500 hover:to-sky-500 disabled:opacity-50 transition-all shadow-md shadow-indigo-950/50"
               >
                 {generating ? (
                   <>
                     <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    Rendering {nextVersion.version}...
+                    {generatingStatus || `Rendering ${nextVersion.version}...`}
                   </>
                 ) : (
                   <>
                     <Wand2 className="h-3.5 w-3.5" />
                     {remixRefs.length > 0
                       ? `Render Remix ${nextVersion.version}`
-                      : `Generate Look ${nextVersion.version}`}
+                      : `Generate ${LOOK_CAMERA_VIEW_META[spec.cameraView].shortLabel} ${nextVersion.version}`}
                   </>
                 )}
               </button>
             </div>
 
+            {activeVersion && activeImageSrc && (
+              <label className="inline-flex items-center gap-2 text-[11px] text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={keepActiveLikeness}
+                  onChange={(e) => setKeepActiveLikeness(e.target.checked)}
+                  className="rounded border-slate-600 bg-[#0B0F18] accent-indigo-500"
+                />
+                Keep face &amp; identity consistent with active render ({activeVersion.version})
+                when generating new angles or iterations
+              </label>
+            )}
+
             {!aiStatus.configured && aiStatus.checked && (
               <p className="text-[11px] text-slate-400 leading-relaxed">
-                To render AI portraits directly in Story Time, add{" "}
+                To render AI looks directly in Story Time, add{" "}
                 <code className="rounded bg-[#131926] px-1 py-0.5 font-mono text-[10px] text-sky-300">
                   GEMINI_API_KEY
                 </code>{" "}
@@ -1090,8 +1530,7 @@ export function CharacterLookStudio({
                 <code className="rounded bg-[#131926] px-1 py-0.5 font-mono text-[10px] text-sky-300">
                   .env.local
                 </code>{" "}
-                and restart the dev server. You can also upload reference portraits or save
-                versioned look blueprints anytime.
+                and restart the dev server.
               </p>
             )}
 
@@ -1109,21 +1548,21 @@ export function CharacterLookStudio({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
             <History className="h-3.5 w-3.5 text-indigo-400" />
-            Stored Look Versions ({versions.length})
+            Stored Look Versions &amp; Turnaround Sheets ({versions.length})
           </h4>
           {versions.length > 0 && (
             <span className="text-[11px] text-slate-400">
-              Click <strong>+ Remix</strong> on multiple versions to blend features into a new
-              render.
+              Click <strong>+ Remix</strong> on multiple versions to blend features, or download
+              PNGs for 3D modeling.
             </span>
           )}
         </div>
 
         {versions.length === 0 ? (
           <div className="rounded-xl border border-dashed border-[#242E44] bg-[#0B0F18]/60 px-4 py-4 text-xs text-slate-500">
-            Every AI render, uploaded portrait, or saved blueprint appears here with its exact
-            version tag (v1.0, v1.1, v2.0...) so you can compare older takes and cherry-pick what
-            worked best.
+            Every full-body render, direct edit, side/back turnaround, or uploaded reference appears
+            here with its exact version tag (v1.0, v1.1, v2.0...) so you can compare, remix, and
+            export for 3D modeling.
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
@@ -1131,6 +1570,8 @@ export function CharacterLookStudio({
               const isActive = activeVersion?.id === ver.id;
               const inRemix = remixRefs.some((r) => r.versionId === ver.id);
               const imgSrc = fullImages[ver.id] ?? ver.thumbnailDataUrl;
+              const snap = normalizeSpec(ver.specSnapshot);
+              const isCutout = snap.backgroundMode === "no_background";
 
               return (
                 <div
@@ -1143,18 +1584,18 @@ export function CharacterLookStudio({
                         : "border-[#20293D] hover:border-[#32405E]"
                   }`}
                 >
-                  {/* Card Thumbnail */}
+                  {/* Card Thumbnail (object-contain so full-body & T-pose never crop) */}
                   <button
                     type="button"
                     onClick={() => setInspectVersionId(ver.id)}
-                    className="relative aspect-[4/3] w-full bg-[#111624] overflow-hidden text-left group"
+                    className="relative aspect-[4/3] w-full bg-[#070A11] overflow-hidden text-left group"
                   >
                     {imgSrc ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
                         src={imgSrc}
                         alt={`${character.name} ${ver.version}`}
-                        className="h-full w-full object-cover group-hover:scale-[1.03] transition-transform duration-200"
+                        className="h-full w-full object-contain group-hover:scale-[1.03] transition-transform duration-200"
                       />
                     ) : (
                       <div className="flex h-full w-full flex-col items-center justify-center gap-1 p-3 text-center">
@@ -1163,20 +1604,33 @@ export function CharacterLookStudio({
                           Prompt Blueprint
                         </span>
                         <span className="text-[10px] text-slate-500 line-clamp-2">
-                          {ver.specSnapshot.faceAndFeatures ||
-                            ver.specSnapshot.clothingStyle ||
-                            "Saved specs"}
+                          {snap.faceAndFeatures || snap.clothingStyle || "Saved specs"}
                         </span>
                       </div>
                     )}
-                    <div className="absolute top-2 left-2 flex items-center gap-1">
-                      <span className="rounded-md bg-black/75 backdrop-blur px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
+                    <div className="absolute top-2 left-2 flex flex-wrap items-center gap-1">
+                      <span className="rounded-md bg-black/80 backdrop-blur px-1.5 py-0.5 font-mono text-[10px] font-bold text-white">
                         {ver.version}
                       </span>
                       {isActive && (
                         <span className="inline-flex items-center gap-0.5 rounded-md bg-emerald-500/90 px-1.5 py-0.5 text-[9px] font-bold uppercase text-slate-950">
                           <CheckCircle2 className="h-2.5 w-2.5" />
                           Active
+                        </span>
+                      )}
+                    </div>
+                    <div className="absolute bottom-1.5 right-1.5 flex items-center gap-1">
+                      <span className="rounded bg-black/75 px-1.5 py-0.5 text-[9px] font-medium text-slate-200">
+                        {LOOK_CAMERA_VIEW_META[snap.cameraView].shortLabel}
+                      </span>
+                      {snap.pose !== "natural" && (
+                        <span className="rounded bg-emerald-500/80 px-1.5 py-0.5 text-[9px] font-bold text-slate-950">
+                          {LOOK_POSE_META[snap.pose].shortLabel}
+                        </span>
+                      )}
+                      {isCutout && (
+                        <span className="rounded bg-indigo-500/85 px-1.5 py-0.5 text-[9px] font-bold text-white">
+                          No BG
                         </span>
                       )}
                     </div>
@@ -1236,6 +1690,20 @@ export function CharacterLookStudio({
                         <RefreshCw className="h-2.5 w-2.5" />
                         Load
                       </button>
+                      {imgSrc && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDownloadVersion(ver, isCutout)}
+                          disabled={exportingId !== null}
+                          title={
+                            isCutout ? "Download transparent PNG for 3D software" : "Download image"
+                          }
+                          className="inline-flex items-center gap-1 rounded-md border border-[#242E44] bg-[#131926] px-2 py-1 text-[10px] font-medium text-slate-300 hover:border-emerald-400/60 hover:text-emerald-200 transition-colors"
+                        >
+                          <Download className="h-2.5 w-2.5" />
+                          {isCutout ? "PNG" : "Save"}
+                        </button>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1245,7 +1713,7 @@ export function CharacterLookStudio({
         )}
       </div>
 
-      {/* Shared Modal: Full-Size Look Version Inspector (2-column desktop layout, no awkward scroll) */}
+      {/* Shared Modal: Full-Size Look Version Inspector (2-column desktop layout) */}
       <Modal
         open={Boolean(inspectedVersion)}
         onClose={() => setInspectVersionId(null)}
@@ -1269,6 +1737,28 @@ export function CharacterLookStudio({
                 onConfirm={() => handleDeleteVersion(inspectedVersion)}
               />
               <div className="flex flex-wrap items-center gap-2">
+                {inspectedImageSrc && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void handleDownloadVersion(inspectedVersion, false)}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-[#28344E] bg-[#141B2D] px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-sky-400"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Download Image
+                    </button>
+                    {inspectedSpecSnap?.backgroundMode !== "world_scene" && (
+                      <button
+                        type="button"
+                        onClick={() => void handleDownloadVersion(inspectedVersion, true)}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-500/40 bg-emerald-500/15 px-3 py-1.5 text-xs font-semibold text-emerald-200 hover:bg-emerald-500/25"
+                      >
+                        <Scissors className="h-3.5 w-3.5" />
+                        Transparent PNG (3D)
+                      </button>
+                    )}
+                  </>
+                )}
                 <button
                   type="button"
                   onClick={() => {
@@ -1277,7 +1767,7 @@ export function CharacterLookStudio({
                   }}
                   className="rounded-lg border border-[#28344E] bg-[#141B2D] px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-indigo-400"
                 >
-                  Load Specs Into Studio
+                  Load Specs
                 </button>
                 <button
                   type="button"
@@ -1287,7 +1777,7 @@ export function CharacterLookStudio({
                   }}
                   className="rounded-lg border border-indigo-500/40 bg-indigo-500/20 px-3 py-1.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/30"
                 >
-                  + Add to Remix Recipe
+                  + Add to Remix
                 </button>
                 {inspectedImageSrc && activeVersion?.id !== inspectedVersion.id && (
                   <button
@@ -1295,7 +1785,7 @@ export function CharacterLookStudio({
                     onClick={() => handleSetActiveVersion(inspectedVersion.id)}
                     className="rounded-lg bg-emerald-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-emerald-500"
                   >
-                    Set as Active Portrait
+                    Set Active
                   </button>
                 )}
               </div>
@@ -1303,17 +1793,17 @@ export function CharacterLookStudio({
           ) : null
         }
       >
-        {inspectedVersion && (
+        {inspectedVersion && inspectedSpecSnap && (
           <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
-            {/* Left Portrait */}
+            {/* Left Full-Body Preview */}
             <div className="md:col-span-5">
-              <div className="aspect-[3/4] w-full overflow-hidden rounded-xl border border-[#242F47] bg-[#090C14] flex items-center justify-center">
+              <div className="aspect-[3/4] w-full overflow-hidden rounded-xl border border-[#242F47] bg-[#070A11] flex items-center justify-center">
                 {inspectedImageSrc ? (
                   // eslint-disable-next-line @next/next/no-img-element
                   <img
                     src={inspectedImageSrc}
                     alt={`${character.name} ${inspectedVersion.version}`}
-                    className="h-full w-full object-cover"
+                    className="h-full w-full object-contain"
                   />
                 ) : (
                   <div className="p-6 text-center text-xs text-slate-400">
@@ -1341,11 +1831,16 @@ export function CharacterLookStudio({
                 </div>
                 <div>
                   <label className="block text-[11px] font-medium text-slate-400 mb-1">
-                    Style Snapshot
+                    Sheet Configuration
                   </label>
-                  <div className="rounded-lg border border-[#1E263A] bg-[#0B0F18] px-3 py-1.5 text-xs text-slate-300">
-                    {LOOK_ART_STYLE_META[inspectedVersion.specSnapshot.artStyle]?.label ??
-                      inspectedVersion.specSnapshot.artStyle}
+                  <div className="flex flex-wrap gap-1 rounded-lg border border-[#1E263A] bg-[#0B0F18] px-2.5 py-1.5 text-[11px] text-slate-300">
+                    <span>{LOOK_FRAMING_META[inspectedSpecSnap.framing].shortLabel}</span>
+                    <span>·</span>
+                    <span>{LOOK_CAMERA_VIEW_META[inspectedSpecSnap.cameraView].shortLabel}</span>
+                    <span>·</span>
+                    <span>{LOOK_POSE_META[inspectedSpecSnap.pose].shortLabel}</span>
+                    <span>·</span>
+                    <span>{LOOK_BACKGROUND_META[inspectedSpecSnap.backgroundMode].shortLabel}</span>
                   </div>
                 </div>
               </div>
@@ -1360,14 +1855,16 @@ export function CharacterLookStudio({
                   onChange={(e) =>
                     handleUpdateVersionMeta(inspectedVersion.id, { notes: e.target.value })
                   }
-                  placeholder="e.g. Love the jawline and intense gaze here, coat collar feels too formal..."
+                  placeholder="e.g. Love the proportions and dirty grey shirt, boots are spot-on..."
                   className="w-full resize-none rounded-lg border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
                 />
               </div>
 
               {inspectedVersion.remixRefs.length > 0 && (
                 <div className="rounded-xl border border-indigo-500/25 bg-indigo-500/10 p-3 space-y-1">
-                  <div className="text-[11px] font-semibold text-indigo-300">Remix Lineage</div>
+                  <div className="text-[11px] font-semibold text-indigo-300">
+                    Version &amp; Turnaround Lineage
+                  </div>
                   {inspectedVersion.remixRefs.map((ref) => (
                     <p key={ref.versionId} className="text-xs text-slate-200">
                       <span className="font-mono font-semibold text-indigo-300">
@@ -1383,7 +1880,7 @@ export function CharacterLookStudio({
                 <label className="block text-[11px] font-medium text-slate-400 mb-1">
                   Compiled Prompt Snapshot
                 </label>
-                <pre className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-xl border border-[#1E263A] bg-[#090C14] p-3 font-mono text-[11px] leading-relaxed text-slate-300">
+                <pre className="max-h-36 overflow-y-auto whitespace-pre-wrap rounded-xl border border-[#1E263A] bg-[#090C14] p-3 font-mono text-[11px] leading-relaxed text-slate-300">
                   {inspectedVersion.promptUsed}
                 </pre>
               </div>

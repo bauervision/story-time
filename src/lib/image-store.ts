@@ -112,8 +112,122 @@ export async function compressPortraitDataUrl(rawDataUrl: string): Promise<{
   thumbnailDataUrl: string;
 }> {
   const [fullDataUrl, thumbnailDataUrl] = await Promise.all([
-    resizeDataUrl(rawDataUrl, 768, 1024, 0.84),
-    resizeDataUrl(rawDataUrl, 220, 294, 0.7),
+    resizeDataUrl(rawDataUrl, 1024, 1024, 0.88),
+    resizeDataUrl(rawDataUrl, 240, 294, 0.72),
   ]);
   return { fullDataUrl, thumbnailDataUrl };
+}
+
+/**
+ * Removes a uniform outer studio background via border flood-fill with soft edge feathering
+ * so "No Background" character sheets export as true alpha-transparent PNGs for 3D software.
+ */
+export function exportTransparentPngDataUrl(sourceDataUrl: string): Promise<string> {
+  return new Promise((resolve) => {
+    if (typeof window === "undefined") {
+      resolve(sourceDataUrl);
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) {
+        resolve(sourceDataUrl);
+        return;
+      }
+      ctx.drawImage(img, 0, 0);
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      const data = imageData.data;
+      const w = canvas.width;
+      const h = canvas.height;
+
+      // Sample average corner color as the studio backdrop reference
+      const sampleCoords: Array<[number, number]> = [
+        [2, 2],
+        [w - 3, 2],
+        [2, h - 3],
+        [w - 3, h - 3],
+      ];
+      let bgR = 0;
+      let bgG = 0;
+      let bgB = 0;
+      for (const [sx, sy] of sampleCoords) {
+        const idx = (Math.max(0, sy) * w + Math.max(0, sx)) * 4;
+        bgR += data[idx] ?? 255;
+        bgG += data[idx + 1] ?? 255;
+        bgB += data[idx + 2] ?? 255;
+      }
+      bgR /= sampleCoords.length;
+      bgG /= sampleCoords.length;
+      bgB /= sampleCoords.length;
+
+      const visited = new Uint8Array(w * h);
+      const queue = new Int32Array(w * h);
+      let head = 0;
+      let tail = 0;
+
+      const hardThreshold = 34;
+      const softThreshold = 62;
+
+      function colorDist(pixelIdx: number): number {
+        const i = pixelIdx * 4;
+        const dr = (data[i] ?? 0) - bgR;
+        const dg = (data[i + 1] ?? 0) - bgG;
+        const db = (data[i + 2] ?? 0) - bgB;
+        return Math.sqrt(dr * dr + dg * dg + db * db);
+      }
+
+      function enqueue(x: number, y: number) {
+        if (x < 0 || y < 0 || x >= w || y >= h) return;
+        const p = y * w + x;
+        if (visited[p]) return;
+        const dist = colorDist(p);
+        if (dist <= softThreshold) {
+          visited[p] = 1;
+          queue[tail++] = p;
+        }
+      }
+
+      // Seed flood-fill from all 4 outer borders so interior white clothing/eyes stay untouched
+      for (let x = 0; x < w; x++) {
+        enqueue(x, 0);
+        enqueue(x, h - 1);
+      }
+      for (let y = 0; y < h; y++) {
+        enqueue(0, y);
+        enqueue(w - 1, y);
+      }
+
+      while (head < tail) {
+        const p = queue[head++]!;
+        const dist = colorDist(p);
+        const i = p * 4;
+        if (dist <= hardThreshold) {
+          data[i + 3] = 0;
+          const x = p % w;
+          const y = (p - x) / w;
+          enqueue(x + 1, y);
+          enqueue(x - 1, y);
+          enqueue(x, y + 1);
+          enqueue(x, y - 1);
+        } else {
+          // Soft anti-aliased edge feathering
+          const ratio = (dist - hardThreshold) / (softThreshold - hardThreshold);
+          data[i + 3] = Math.round((data[i + 3] ?? 255) * Math.max(0, Math.min(1, ratio)));
+        }
+      }
+
+      ctx.putImageData(imageData, 0, 0);
+      try {
+        resolve(canvas.toDataURL("image/png"));
+      } catch {
+        resolve(sourceDataUrl);
+      }
+    };
+    img.onerror = () => resolve(sourceDataUrl);
+    img.src = sourceDataUrl;
+  });
 }
