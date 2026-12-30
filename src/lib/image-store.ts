@@ -71,7 +71,8 @@ function resizeDataUrl(
   dataUrl: string,
   maxWidth: number,
   maxHeight: number,
-  quality: number,
+  mimeType: "image/png" | "image/jpeg",
+  quality?: number,
 ): Promise<string> {
   return new Promise((resolve) => {
     if (typeof window === "undefined") {
@@ -83,6 +84,11 @@ function resizeDataUrl(
       const scale = Math.min(1, maxWidth / img.width, maxHeight / img.height);
       const width = Math.max(1, Math.round(img.width * scale));
       const height = Math.max(1, Math.round(img.height * scale));
+      // If native PNG fits within bounds, preserve original lossless bytes untouched
+      if (scale === 1 && mimeType === "image/png" && dataUrl.startsWith("data:image/png")) {
+        resolve(dataUrl);
+        return;
+      }
       const canvas = document.createElement("canvas");
       canvas.width = width;
       canvas.height = height;
@@ -91,9 +97,15 @@ function resizeDataUrl(
         resolve(dataUrl);
         return;
       }
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
       ctx.drawImage(img, 0, 0, width, height);
       try {
-        resolve(canvas.toDataURL("image/jpeg", quality));
+        resolve(
+          mimeType === "image/png"
+            ? canvas.toDataURL("image/png")
+            : canvas.toDataURL("image/jpeg", quality ?? 0.8),
+        );
       } catch {
         resolve(dataUrl);
       }
@@ -104,16 +116,16 @@ function resizeDataUrl(
 }
 
 /**
- * Produces a crisp display image (stored in IndexedDB) plus a compact
- * thumbnail (stored inline in the Story JSON so localStorage & Firestore stay lightweight).
+ * Preserves full native HD PNG (up to 2048px, lossless) in IndexedDB so cutouts and 3D exports
+ * stay razor-sharp without JPEG halos, while keeping a tiny thumbnail in Story JSON for fast sync.
  */
 export async function compressPortraitDataUrl(rawDataUrl: string): Promise<{
   fullDataUrl: string;
   thumbnailDataUrl: string;
 }> {
   const [fullDataUrl, thumbnailDataUrl] = await Promise.all([
-    resizeDataUrl(rawDataUrl, 1024, 1024, 0.88),
-    resizeDataUrl(rawDataUrl, 240, 294, 0.72),
+    resizeDataUrl(rawDataUrl, 2048, 2048, "image/png"),
+    resizeDataUrl(rawDataUrl, 240, 294, "image/jpeg", 0.74),
   ]);
   return { fullDataUrl, thumbnailDataUrl };
 }
@@ -174,8 +186,8 @@ export function exportTransparentPngDataUrl(
       let head = 0;
       let tail = 0;
 
-      const hardThreshold = 34;
-      const softThreshold = 62;
+      const hardThreshold = 32;
+      const softThreshold = 74;
 
       function colorDist(pixelIdx: number): number {
         const i = pixelIdx * 4;
@@ -219,35 +231,130 @@ export function exportTransparentPngDataUrl(
           enqueue(x, y + 1);
           enqueue(x, y - 1);
         } else {
-          // Soft anti-aliased edge feathering
-          const ratio = (dist - hardThreshold) / (softThreshold - hardThreshold);
-          data[i + 3] = Math.round((data[i + 3] ?? 255) * Math.max(0, Math.min(1, ratio)));
+          // Soft anti-aliased edge feathering + background-color decontamination to eliminate white halo
+          const ratio = Math.max(
+            0,
+            Math.min(1, (dist - hardThreshold) / (softThreshold - hardThreshold)),
+          );
+          const alpha = Math.pow(ratio, 1.35);
+          data[i + 3] = Math.round((data[i + 3] ?? 255) * alpha);
+          if (alpha > 0.05 && alpha < 0.98) {
+            // Unmix outer backdrop color from semi-transparent edge pixels
+            const unmix = Math.min(0.65, 1 - alpha);
+            data[i] = Math.max(
+              0,
+              Math.min(255, Math.round(((data[i] ?? 0) - bgR * unmix) / (1 - unmix))),
+            );
+            data[i + 1] = Math.max(
+              0,
+              Math.min(255, Math.round(((data[i + 1] ?? 0) - bgG * unmix) / (1 - unmix))),
+            );
+            data[i + 2] = Math.max(
+              0,
+              Math.min(255, Math.round(((data[i + 2] ?? 0) - bgB * unmix) / (1 - unmix))),
+            );
+          }
+        }
+      }
+
+      // Pass 2: Edge matte defringe + inward color decontamination (especially for legacy white backdrops)
+      // Eliminates the 1-2px bright white halo around dark hair, arms, and clothing.
+      const bgLuminance = 0.299 * bgR + 0.587 * bgG + 0.114 * bgB;
+      const isBrightBackdrop = bgLuminance > 185;
+      const defringePasses = isBrightBackdrop ? 2 : 1;
+
+      for (let pass = 0; pass < defringePasses; pass++) {
+        const snapshotAlpha = new Uint8Array(w * h);
+        for (let p = 0; p < w * h; p++) {
+          snapshotAlpha[p] = data[p * 4 + 3] ?? 255;
+        }
+
+        for (let y = 1; y < h - 1; y++) {
+          for (let x = 1; x < w - 1; x++) {
+            const p = y * w + x;
+            const a = snapshotAlpha[p] ?? 0;
+            if (a === 0) continue;
+
+            // Check if this pixel touches any transparent pixel (silhouette edge)
+            const touchesTransparent =
+              (snapshotAlpha[p - 1] ?? 0) < 40 ||
+              (snapshotAlpha[p + 1] ?? 0) < 40 ||
+              (snapshotAlpha[p - w] ?? 0) < 40 ||
+              (snapshotAlpha[p + w] ?? 0) < 40;
+
+            if (!touchesTransparent) continue;
+
+            const dist = colorDist(p);
+            const i = p * 4;
+
+            if (isBrightBackdrop && dist < 135) {
+              // On legacy white-BG renders, fade bright fringe pixels and pull RGB from solid interior neighbor
+              let sumR = 0;
+              let sumG = 0;
+              let sumB = 0;
+              let count = 0;
+              for (let dy = -2; dy <= 2; dy++) {
+                for (let dx = -2; dx <= 2; dx++) {
+                  const nx = x + dx;
+                  const ny = y + dy;
+                  if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+                  const np = ny * w + nx;
+                  if ((snapshotAlpha[np] ?? 0) > 220 && colorDist(np) > 135) {
+                    const ni = np * 4;
+                    sumR += data[ni] ?? 0;
+                    sumG += data[ni + 1] ?? 0;
+                    sumB += data[ni + 2] ?? 0;
+                    count++;
+                  }
+                }
+              }
+
+              if (pass === 0 && dist < 95) {
+                data[i + 3] = Math.round(a * 0.22);
+              } else {
+                data[i + 3] = Math.round(a * (dist < 110 ? 0.55 : 0.85));
+              }
+
+              if (count > 0) {
+                data[i] = Math.round(sumR / count);
+                data[i + 1] = Math.round(sumG / count);
+                data[i + 2] = Math.round(sumB / count);
+              }
+            } else if (dist < 60) {
+              data[i + 3] = Math.round(a * 0.5);
+            }
+          }
         }
       }
 
       ctx.putImageData(imageData, 0, 0);
 
       if (options?.trimPadding) {
-        let minX = w;
-        let minY = h;
-        let maxX = 0;
-        let maxY = 0;
-        let foundOpaque = false;
+        // Compute tight bounding box while ignoring isolated 1-3px corner noise specks
+        const rowCounts = new Int32Array(h);
+        const colCounts = new Int32Array(w);
 
         for (let y = 0; y < h; y++) {
           for (let x = 0; x < w; x++) {
             const alpha = data[(y * w + x) * 4 + 3] ?? 0;
-            if (alpha > 24) {
-              foundOpaque = true;
-              if (x < minX) minX = x;
-              if (x > maxX) maxX = x;
-              if (y < minY) minY = y;
-              if (y > maxY) maxY = y;
+            if (alpha > 48) {
+              rowCounts[y] = (rowCounts[y] ?? 0) + 1;
+              colCounts[x] = (colCounts[x] ?? 0) + 1;
             }
           }
         }
 
-        if (foundOpaque && maxX > minX && maxY > minY) {
+        const minPixelsPerLine = 4;
+        let minY = 0;
+        while (minY < h && (rowCounts[minY] ?? 0) < minPixelsPerLine) minY++;
+        let maxY = h - 1;
+        while (maxY > minY && (rowCounts[maxY] ?? 0) < minPixelsPerLine) maxY--;
+        let minX = 0;
+        while (minX < w && (colCounts[minX] ?? 0) < minPixelsPerLine) minX++;
+        let maxX = w - 1;
+        while (maxX > minX && (colCounts[maxX] ?? 0) < minPixelsPerLine) maxX--;
+
+        if (maxX > minX && maxY > minY) {
           const padX = Math.round((maxX - minX) * 0.05);
           const padY = Math.round((maxY - minY) * 0.025);
           const cropX = Math.max(0, minX - padX);

@@ -59,7 +59,9 @@ export function CharacterStagePanel({
 }: CharacterStagePanelProps) {
   const versions = useMemo(() => character.lookVersions ?? [], [character.lookVersions]);
   const [fullImages, setFullImages] = useState<Record<string, string>>({});
-  const [cutoutImages, setCutoutImages] = useState<Record<string, string>>({});
+  const [cutoutCache, setCutoutCache] = useState<
+    Record<string, { src: string; isFullRes: boolean }>
+  >({});
   const [stageBackdrop, setStageBackdrop] = useState<"studio" | "grid" | "raw">("studio");
   const [lightboxOpen, setLightboxOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -88,31 +90,37 @@ export function CharacterStagePanel({
     };
   }, [activeVersion?.id, activeVersion?.imageStorageKey, fullImages]);
 
+  const hasFullRes = Boolean(activeVersion && fullImages[activeVersion.id]);
   const activeSrc = activeVersion
     ? (fullImages[activeVersion.id] ?? activeVersion.thumbnailDataUrl)
     : null;
   const activeSnap = activeVersion ? normalizeSpec(activeVersion.specSnapshot) : null;
   const isCutout = activeSnap?.backgroundMode !== "world_scene";
 
-  // Automatically produce a trimmed alpha cutout for Studio/No-BG renders so the figure stands
-  // seamlessly full-height in the dark Character Stage without white boxes or top/bottom gaps.
+  // Produce a trimmed alpha cutout for Studio/No-BG renders. Always upgrade to full-res
+  // as soon as IndexedDB finishes loading so the stage never stays stuck on the 240px thumbnail.
   useEffect(() => {
     if (!activeVersion || !activeSrc || !isCutout) return;
-    if (cutoutImages[activeVersion.id]) return;
+    const cached = cutoutCache[activeVersion.id];
+    if (cached && (cached.isFullRes || !hasFullRes)) return;
+
     let cancelled = false;
     void exportTransparentPngDataUrl(activeSrc, { trimPadding: true }).then((trimmedCutout) => {
       if (!cancelled && trimmedCutout) {
-        setCutoutImages((prev) => ({ ...prev, [activeVersion.id]: trimmedCutout }));
+        setCutoutCache((prev) => ({
+          ...prev,
+          [activeVersion.id]: { src: trimmedCutout, isFullRes: hasFullRes },
+        }));
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [activeVersion, activeSrc, isCutout, cutoutImages]);
+  }, [activeVersion, activeSrc, hasFullRes, isCutout, cutoutCache]);
 
   const displayedStageSrc =
     activeVersion && isCutout && stageBackdrop !== "raw"
-      ? (cutoutImages[activeVersion.id] ?? activeSrc)
+      ? (cutoutCache[activeVersion.id]?.src ?? activeSrc)
       : activeSrc;
 
   async function handleExport(transparent: boolean) {
@@ -379,7 +387,7 @@ export function CharacterStagePanel({
 
       {/* Full-Screen Lightbox Modal */}
       <Modal
-        open={lightboxOpen && Boolean(activeSrc)}
+        open={lightboxOpen && Boolean(displayedStageSrc)}
         onClose={() => setLightboxOpen(false)}
         title={`${character.name || "Character"} — ${activeVersion?.version ?? ""}`}
         subtitle={activeVersion?.label || undefined}
@@ -409,13 +417,13 @@ export function CharacterStagePanel({
           ) : null
         }
       >
-        {activeSrc && (
-          <div className="flex h-[68dvh] w-full items-center justify-center rounded-xl bg-[#070A11] p-2">
+        {displayedStageSrc && (
+          <div className="flex h-[68dvh] w-full items-center justify-center rounded-xl bg-[radial-gradient(ellipse_at_50%_42%,_rgba(56,74,112,0.34)_0%,_rgba(11,15,24,0.92)_68%,_#070A11_100%)] p-3">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={activeSrc}
+              src={displayedStageSrc}
               alt={`${character.name || "Character"} full-size`}
-              className="max-h-full max-w-full object-contain rounded-lg"
+              className="max-h-full max-w-full object-contain rounded-lg drop-shadow-[0_18px_36px_rgba(0,0,0,0.7)]"
             />
           </div>
         )}
