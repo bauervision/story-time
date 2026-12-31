@@ -436,6 +436,7 @@ export function CharacterCodexView({
               },
             })
           }
+          onUpdateCharacterMeta={(patch) => onUpdateCharacter(activeCharacter.id, patch)}
           onRandomizeCharacter={(target: RandomRollTarget) =>
             onUpdateCharacter(
               activeCharacter.id,

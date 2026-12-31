@@ -20,8 +20,12 @@ import {
 import { ZoomableImage } from "@/components/codex/ZoomableImage";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { Modal } from "@/components/ui/Modal";
+import { CHARACTER_ROLE_LABELS } from "@/lib/constants";
 import {
+  createEmptyEnneagram,
   createEmptyLookSpec,
+  ENNEAGRAM_NUMBERS,
+  ENNEAGRAM_TYPES,
   LOOK_ART_STYLE_META,
   LOOK_BACKGROUND_META,
   LOOK_CAMERA_VIEW_META,
@@ -35,7 +39,13 @@ import {
   type RandomAgeGroup,
   type RandomRollTarget,
 } from "@/lib/random-character";
-import type { CharacterLookSpec, CharacterLookVersion, CharacterProfile } from "@/types/story";
+import type {
+  CharacterLookSpec,
+  CharacterLookVersion,
+  CharacterProfile,
+  CharacterRole,
+  EnneagramNumber,
+} from "@/types/story";
 
 interface CharacterStagePanelProps {
   character: CharacterProfile;
@@ -53,6 +63,7 @@ interface CharacterStagePanelProps {
   rollAgeGroup: RandomAgeGroup;
   onChangeRollAgeGroup: (age: RandomAgeGroup) => void;
   onUpdateLookSpec: (patch: Partial<CharacterLookSpec>) => void;
+  onUpdateCharacterMeta: (patch: Partial<CharacterProfile>) => void;
   onToggleCollapse: () => void;
   onSelectActiveVersion: (versionId: string) => void;
   onToggleRemixVersion: (version: CharacterLookVersion) => void;
@@ -96,6 +107,7 @@ export function CharacterStagePanel({
   rollAgeGroup,
   onChangeRollAgeGroup,
   onUpdateLookSpec,
+  onUpdateCharacterMeta,
   onToggleCollapse,
   onSelectActiveVersion,
   onToggleRemixVersion,
@@ -523,6 +535,90 @@ export function CharacterStagePanel({
                   placeholder="Goggles, compass, scars, accessories..."
                   className="mt-0.5 w-full resize-none bg-transparent text-[11px] leading-snug text-slate-100 placeholder:text-slate-600 focus:outline-none"
                 />
+              </div>
+
+              {/* Story Role, Archetype & Enneagram Personality (live-synced with Identity & Personality tab) */}
+              <div className="rounded-xl border border-indigo-400/25 bg-indigo-500/8 px-2.5 py-2 space-y-2">
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[9px] font-semibold uppercase tracking-wider text-indigo-300/90 mb-0.5">
+                      Story Role
+                    </label>
+                    <select
+                      aria-label="Character story role"
+                      value={character.role}
+                      onChange={(e) =>
+                        onUpdateCharacterMeta({ role: e.target.value as CharacterRole })
+                      }
+                      className="w-full rounded-lg border border-[#263149] bg-[#0B0F18] px-2 py-1 text-[11px] font-medium text-slate-100 focus:border-indigo-400 focus:outline-none"
+                    >
+                      {(Object.keys(CHARACTER_ROLE_LABELS) as CharacterRole[]).map((role) => (
+                        <option key={role} value={role}>
+                          {CHARACTER_ROLE_LABELS[role]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[9px] font-semibold uppercase tracking-wider text-indigo-300/90 mb-0.5">
+                      Personality
+                    </label>
+                    <select
+                      aria-label="Character Enneagram personality"
+                      value={character.enneagram?.type ? String(character.enneagram.type) : ""}
+                      onChange={(e) => {
+                        const raw = e.target.value;
+                        const currentEnnea = character.enneagram ?? createEmptyEnneagram();
+                        if (!raw) {
+                          onUpdateCharacterMeta({
+                            enneagram: { ...currentEnnea, type: null, wing: null },
+                          });
+                          return;
+                        }
+                        const nextType = Number(raw) as EnneagramNumber;
+                        const validWings = ENNEAGRAM_TYPES[nextType].wings.map((w) => w.wing);
+                        const nextWing =
+                          currentEnnea.wing && validWings.includes(currentEnnea.wing)
+                            ? currentEnnea.wing
+                            : null;
+                        onUpdateCharacterMeta({
+                          enneagram: { ...currentEnnea, type: nextType, wing: nextWing },
+                        });
+                      }}
+                      className="w-full rounded-lg border border-[#263149] bg-[#0B0F18] px-2 py-1 text-[11px] font-medium text-slate-100 focus:border-indigo-400 focus:outline-none"
+                    >
+                      <option value="">Unspecified</option>
+                      {ENNEAGRAM_NUMBERS.map((num) => (
+                        <option key={num} value={String(num)}>
+                          {ENNEAGRAM_TYPES[num].name.replace(/^The\s+/i, "")} (Type {num})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[9px] font-semibold uppercase tracking-wider text-slate-400 mb-0.5">
+                    Archetype / Hook
+                  </label>
+                  <input
+                    type="text"
+                    value={character.archetype}
+                    onChange={(e) => onUpdateCharacterMeta({ archetype: e.target.value })}
+                    placeholder="e.g. Reluctant Hero, Investigator, Rebel..."
+                    className="w-full rounded-lg border border-[#242E44] bg-[#0B0F18] px-2 py-1 text-[11px] text-slate-100 placeholder:text-slate-600 focus:border-indigo-400 focus:outline-none"
+                  />
+                </div>
+
+                {character.enneagram?.type && (
+                  <p className="text-[10px] leading-snug text-indigo-200/80">
+                    <span className="font-semibold text-indigo-200">
+                      {ENNEAGRAM_TYPES[character.enneagram.type].name.replace(/^The\s+/i, "")}:
+                    </span>{" "}
+                    {ENNEAGRAM_TYPES[character.enneagram.type].visualDemeanor}
+                  </p>
+                )}
               </div>
             </div>
 
