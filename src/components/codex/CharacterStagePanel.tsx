@@ -8,11 +8,14 @@ import {
   Expand,
   ImagePlus,
   Layers,
+  Loader2,
+  PauseCircle,
   PawPrint,
   RefreshCw,
   Scissors,
   Sparkles,
   User,
+  Wand2,
 } from "lucide-react";
 import { ZoomableImage } from "@/components/codex/ZoomableImage";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
@@ -35,6 +38,12 @@ interface CharacterStagePanelProps {
   isOnLookTab: boolean;
   worldShortLabel?: string;
   remixVersionIds: string[];
+  stageRenderStatus: {
+    generating: boolean;
+    generatingStatus: string;
+    buttonLabel: string;
+    imageGenPaused: boolean;
+  };
   onToggleCollapse: () => void;
   onSelectActiveVersion: (versionId: string) => void;
   onToggleRemixVersion: (version: CharacterLookVersion) => void;
@@ -42,6 +51,7 @@ interface CharacterStagePanelProps {
   onUpdateVersionMeta: (versionId: string, patch: Partial<CharacterLookVersion>) => void;
   onDeleteVersion: (version: CharacterLookVersion) => void;
   onRandomizeCharacter: (target: RandomRollTarget) => void;
+  onTriggerFirstRender: () => void;
   onJumpToLookStudio: () => void;
 }
 
@@ -72,6 +82,7 @@ export function CharacterStagePanel({
   isOnLookTab,
   worldShortLabel,
   remixVersionIds,
+  stageRenderStatus,
   onToggleCollapse,
   onSelectActiveVersion,
   onToggleRemixVersion,
@@ -79,6 +90,7 @@ export function CharacterStagePanel({
   onUpdateVersionMeta,
   onDeleteVersion,
   onRandomizeCharacter,
+  onTriggerFirstRender,
   onJumpToLookStudio,
 }: CharacterStagePanelProps) {
   const versions = useMemo(() => character.lookVersions ?? [], [character.lookVersions]);
@@ -373,8 +385,8 @@ export function CharacterStagePanel({
               <p className="text-xs font-semibold text-slate-100">Ready for First Render (v1.0)</p>
               <p className="text-[11px] leading-relaxed text-slate-400">
                 {draftDetailsSummary.length > 0
-                  ? "Your current look specs are ready — click Clean Fresh Render on the right to bring them onto the stage."
-                  : "Fill in visual details on the right or roll a random character to render your first full-body look here."}
+                  ? "Your look specs are dialed in — kick off your first full-body render right below."
+                  : "Roll a character or creature below, or tweak visual details on the right, then render."}
               </p>
             </div>
 
@@ -413,20 +425,22 @@ export function CharacterStagePanel({
             )}
 
             {isOnLookTab ? (
-              <div className="w-full max-w-[260px] space-y-1.5">
+              <div className="w-full max-w-[268px] space-y-2">
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
+                    disabled={stageRenderStatus.generating}
                     onClick={() => onRandomizeCharacter("female")}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-pink-400/40 bg-pink-500/15 px-2.5 py-2 text-[11px] font-semibold text-pink-100 hover:bg-pink-500/25 transition-colors"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-pink-400/40 bg-pink-500/15 px-2.5 py-2 text-[11px] font-semibold text-pink-100 hover:bg-pink-500/25 disabled:opacity-45 transition-colors"
                   >
                     <User className="h-3.5 w-3.5 text-pink-300" />
                     Random Female
                   </button>
                   <button
                     type="button"
+                    disabled={stageRenderStatus.generating}
                     onClick={() => onRandomizeCharacter("male")}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/15 px-2.5 py-2 text-[11px] font-semibold text-sky-100 hover:bg-sky-500/25 transition-colors"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/15 px-2.5 py-2 text-[11px] font-semibold text-sky-100 hover:bg-sky-500/25 disabled:opacity-45 transition-colors"
                   >
                     <User className="h-3.5 w-3.5 text-sky-300" />
                     Random Male
@@ -434,11 +448,37 @@ export function CharacterStagePanel({
                 </div>
                 <button
                   type="button"
+                  disabled={stageRenderStatus.generating}
                   onClick={() => onRandomizeCharacter("creature")}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-2 text-[11px] font-semibold text-emerald-100 hover:bg-emerald-500/25 transition-colors"
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-2 text-[11px] font-semibold text-emerald-100 hover:bg-emerald-500/25 disabled:opacity-45 transition-colors"
                 >
                   <PawPrint className="h-3.5 w-3.5 text-emerald-300" />
                   Random {worldShortLabel ? `${worldShortLabel} ` : ""}Creature
+                </button>
+
+                {/* Primary Initial Kick-Off Render Button directly on the Stage */}
+                <button
+                  type="button"
+                  disabled={stageRenderStatus.generating || stageRenderStatus.imageGenPaused}
+                  onClick={onTriggerFirstRender}
+                  className="mt-1 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-sky-600 px-4 py-2.5 text-xs font-semibold text-white hover:from-indigo-500 hover:to-sky-500 disabled:opacity-50 transition-all shadow-lg shadow-indigo-950/60"
+                >
+                  {stageRenderStatus.imageGenPaused ? (
+                    <>
+                      <PauseCircle className="h-4 w-4" />
+                      AI Images Paused
+                    </>
+                  ) : stageRenderStatus.generating ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      {stageRenderStatus.generatingStatus || "Rendering v1.0..."}
+                    </>
+                  ) : (
+                    <>
+                      <Wand2 className="h-4 w-4" />
+                      {stageRenderStatus.buttonLabel}
+                    </>
+                  )}
                 </button>
               </div>
             ) : (
