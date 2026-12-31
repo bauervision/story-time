@@ -1088,7 +1088,7 @@ export function CharacterLookStudio({
                       rows={2}
                       value={directEditText}
                       onChange={(e) => setDirectEditText(e.target.value)}
-                      placeholder='e.g. "Remove the jacket, make her shirt a dirty light-grey, add worn lace-up boots"'
+                      placeholder='e.g. "Remove the jacket, make the boot on the right taller, add a chain to the left boot" (left/right = screen side, or say "her right")'
                       className="w-full resize-none rounded-lg border border-[#28334D] bg-[#0B0F18] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
                     />
                     <button
