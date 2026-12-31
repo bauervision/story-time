@@ -500,6 +500,12 @@ export function createEmptyLookSpec(): CharacterLookSpec {
   };
 }
 
+export function formatEnneagramName(enneagram?: CharacterEnneagram | null): string | null {
+  if (!enneagram?.type) return null;
+  const def = ENNEAGRAM_TYPES[enneagram.type];
+  return def ? def.name.replace(/^The\s+/i, "") : null;
+}
+
 export function formatEnneagramBadge(enneagram?: CharacterEnneagram | null): string | null {
   if (!enneagram?.type) return null;
   const base = enneagram.wing ? `${enneagram.type}w${enneagram.wing}` : `Type ${enneagram.type}`;

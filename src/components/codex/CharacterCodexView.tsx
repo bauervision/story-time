@@ -29,7 +29,7 @@ import {
   CHARACTER_COLORS,
   CHARACTER_ROLE_LABELS,
 } from "@/lib/constants";
-import { createEmptyLookSpec, formatEnneagramBadge } from "@/lib/enneagram";
+import { createEmptyLookSpec, formatEnneagramBadge, formatEnneagramName } from "@/lib/enneagram";
 import { orderNodesTopologically } from "@/lib/graph";
 import {
   generateRandomCharacterPatch,
@@ -119,6 +119,7 @@ export function CharacterCodexView({
         c.name.toLowerCase().includes(q) ||
         c.archetype.toLowerCase().includes(q) ||
         (c.gender ?? "").toLowerCase().includes(q) ||
+        (formatEnneagramName(c.enneagram) ?? "").toLowerCase().includes(q) ||
         (formatEnneagramBadge(c.enneagram) ?? "").toLowerCase().includes(q) ||
         c.traits.some((t) => t.toLowerCase().includes(q)),
     );
@@ -276,6 +277,7 @@ export function CharacterCodexView({
     setRemixRefs((prev) => prev.filter((r) => r.versionId !== deleted.id));
   }
 
+  const enneaName = activeCharacter ? formatEnneagramName(activeCharacter.enneagram) : null;
   const enneaBadge = activeCharacter ? formatEnneagramBadge(activeCharacter.enneagram) : null;
 
   return (
@@ -321,7 +323,8 @@ export function CharacterCodexView({
             filteredCharacters.map((char) => {
               const selected = activeCharacter?.id === char.id;
               const beatCount = story.nodes.filter((n) => n.characterIds.includes(char.id)).length;
-              const badge = formatEnneagramBadge(char.enneagram);
+              const enneaLabel = formatEnneagramName(char.enneagram);
+              const enneaDetail = formatEnneagramBadge(char.enneagram);
               const lookCount = char.lookVersions?.length ?? 0;
 
               return (
@@ -358,18 +361,23 @@ export function CharacterCodexView({
                         {char.archetype || CHARACTER_ROLE_LABELS[char.role]}
                       </p>
                       <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                        {badge && (
-                          <span className="rounded bg-indigo-500/20 border border-indigo-400/30 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-indigo-200">
-                            {badge}
+                        {enneaLabel && (
+                          <span
+                            title={
+                              enneaDetail ? `Enneagram ${enneaLabel} (${enneaDetail})` : enneaLabel
+                            }
+                            className="rounded bg-indigo-500/20 border border-indigo-400/30 px-1.5 py-0.5 text-[11px] font-medium text-indigo-200"
+                          >
+                            {enneaLabel}
                           </span>
                         )}
                         {char.gender && (
-                          <span className="rounded bg-[#0A0E17] px-1.5 py-0.5 text-[9px] text-slate-400">
+                          <span className="rounded bg-[#0A0E17] px-1.5 py-0.5 text-[10px] text-slate-400">
                             {char.gender}
                           </span>
                         )}
                         {lookCount > 0 && (
-                          <span className="rounded bg-sky-500/15 px-1.5 py-0.5 font-mono text-[9px] text-sky-300">
+                          <span className="rounded bg-sky-500/15 px-1.5 py-0.5 font-mono text-[10px] text-sky-300">
                             {lookCount} {lookCount === 1 ? "look" : "looks"}
                           </span>
                         )}
@@ -493,9 +501,12 @@ export function CharacterCodexView({
                     <span className="rounded-md border border-[#242E44] bg-[#121725] px-2 py-0.5 text-[10px] font-medium text-slate-300">
                       {CHARACTER_ROLE_LABELS[activeCharacter.role]}
                     </span>
-                    {enneaBadge && (
-                      <span className="rounded-md border border-indigo-400/35 bg-indigo-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-indigo-200">
-                        {enneaBadge}
+                    {enneaName && (
+                      <span
+                        title={enneaBadge ? `Enneagram ${enneaName} (${enneaBadge})` : enneaName}
+                        className="rounded-md border border-indigo-400/35 bg-indigo-500/15 px-2 py-0.5 text-[11px] font-medium text-indigo-200"
+                      >
+                        {enneaName}
                       </span>
                     )}
                     {activeCharacter.gender && (
@@ -565,7 +576,7 @@ export function CharacterCodexView({
                       id: "identity" as const,
                       label: "Identity & Personality",
                       icon: UserCheck,
-                      badge: enneaBadge ?? undefined,
+                      badge: enneaName ?? undefined,
                     },
                     {
                       id: "guardrails" as const,

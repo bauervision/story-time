@@ -17,7 +17,7 @@ import {
 import { CharacterAvatar } from "@/components/codex/CharacterAvatar";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { BEAT_TYPE_META, EDGE_KIND_META, NODE_STATUS_META, VERDICT_META } from "@/lib/constants";
-import { ENNEAGRAM_TYPES, formatEnneagramBadge } from "@/lib/enneagram";
+import { ENNEAGRAM_TYPES, formatEnneagramBadge, formatEnneagramName } from "@/lib/enneagram";
 import { countWords } from "@/lib/graph";
 import type {
   BeatType,
@@ -484,9 +484,12 @@ export function NodeInspector({
                               <span className="truncate text-xs font-semibold text-slate-100 group-hover:text-indigo-300 transition-colors">
                                 {char.name}
                               </span>
-                              {formatEnneagramBadge(char.enneagram) && (
-                                <span className="rounded bg-indigo-500/20 px-1 py-0.5 font-mono text-[9px] font-semibold text-indigo-200 shrink-0">
-                                  {formatEnneagramBadge(char.enneagram)}
+                              {formatEnneagramName(char.enneagram) && (
+                                <span
+                                  title={formatEnneagramBadge(char.enneagram) ?? undefined}
+                                  className="rounded bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-medium text-indigo-200 shrink-0"
+                                >
+                                  {formatEnneagramName(char.enneagram)}
                                 </span>
                               )}
                             </div>

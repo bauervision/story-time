@@ -20,7 +20,7 @@ import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import type { ApiUsageEvent } from "@/lib/api-usage";
 import { recordClientUsageEvent } from "@/lib/api-usage-client";
 import { VERDICT_META } from "@/lib/constants";
-import { ENNEAGRAM_TYPES, formatEnneagramBadge } from "@/lib/enneagram";
+import { ENNEAGRAM_TYPES, formatEnneagramBadge, formatEnneagramName } from "@/lib/enneagram";
 import { getUpstreamNodes, orderNodesTopologically } from "@/lib/graph";
 import { formatWorldSummaryForPrompt } from "@/lib/world";
 import type { CharacterCheckRecord, CheckVerdict, StoryProject } from "@/types/story";
@@ -626,9 +626,12 @@ export function CharacterCheckView({
                     <h3 className="truncate text-sm font-semibold text-slate-100">
                       {selectedCharacter.name} — Live Codex Lens
                     </h3>
-                    {formatEnneagramBadge(selectedCharacter.enneagram) && (
-                      <span className="rounded bg-indigo-500/20 border border-indigo-400/30 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-indigo-200">
-                        {formatEnneagramBadge(selectedCharacter.enneagram)}
+                    {formatEnneagramName(selectedCharacter.enneagram) && (
+                      <span
+                        title={formatEnneagramBadge(selectedCharacter.enneagram) ?? undefined}
+                        className="rounded bg-indigo-500/20 border border-indigo-400/30 px-1.5 py-0.5 text-[11px] font-medium text-indigo-200"
+                      >
+                        {formatEnneagramName(selectedCharacter.enneagram)}
                       </span>
                     )}
                   </div>
