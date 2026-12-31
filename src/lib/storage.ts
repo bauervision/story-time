@@ -225,6 +225,7 @@ const worldSchema = z
         "post_apocalyptic",
         "cyberpunk",
         "high_fantasy",
+        "east_asian_dynastic",
         "steampunk_victorian",
         "space_opera",
         "modern_contemporary",
@@ -246,13 +247,21 @@ const worldSchema = z
       .enum([
         "",
         "stone_ancient",
+        "mythic_antiquity",
         "medieval_preindustrial",
+        "east_asian_imperial",
+        "wuxia_martial",
+        "xianxia_mythic",
+        "age_of_sail_gunpowder",
         "industrial_clockwork",
         "modern",
         "scavenged_salvage",
         "near_future_cyber",
         "interstellar_ftl",
         "magic_arcane",
+        "elemental_spiritual",
+        "magitech_hybrid",
+        "biotech_organic",
       ])
       .default(""),
     climateAndAtmosphere: z.string().default(""),
@@ -264,6 +273,71 @@ const worldSchema = z
   })
   .default(createEmptyWorld);
 
+const mapSelectionBoxSchema = z.object({
+  x: z.number(),
+  y: z.number(),
+  width: z.number(),
+  height: z.number(),
+});
+
+const worldMapVersionSchema = z.object({
+  id: z.string(),
+  version: z.string(),
+  major: z.number().int().min(1),
+  minor: z.number().int().min(0),
+  label: z.string().default(""),
+  promptUsed: z.string().default(""),
+  editInstruction: z.string().default(""),
+  selectionBox: mapSelectionBoxSchema.nullable().default(null),
+  thumbnailDataUrl: z.string().nullable().default(null),
+  imageStorageKey: z.string().nullable().default(null),
+  model: z.string().default(""),
+  createdAt: z.string(),
+});
+
+const worldMapRegionSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  kind: z.enum(["region", "city", "landmark", "biome", "route"]).default("region"),
+  color: z.string().default("#38BDF8"),
+  bounds: mapSelectionBoxSchema,
+  summary: z.string().default(""),
+  characterIds: z.array(z.string()).default([]),
+  childMapNodeId: z.string().nullable().default(null),
+  createdAt: z.string(),
+});
+
+const worldMapNodeSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  level: z.enum(["world", "continent", "region"]).default("world"),
+  parentId: z.string().nullable().default(null),
+  parentRegionId: z.string().nullable().default(null),
+  parentBounds: mapSelectionBoxSchema.nullable().default(null),
+  mapStyle: z
+    .enum([
+      "parchment_atlas",
+      "ink_wash_scroll",
+      "fantasy_illustrated",
+      "topographic_satellite",
+      "tactical_dark",
+    ])
+    .default("parchment_atlas"),
+  terrainPrompt: z.string().default(""),
+  loreNotes: z.string().default(""),
+  versions: z.array(worldMapVersionSchema).default([]),
+  activeVersionId: z.string().nullable().default(null),
+  regions: z.array(worldMapRegionSchema).default([]),
+  updatedAt: z.string(),
+});
+
+const worldMapSchema = z
+  .object({
+    activeNodeId: z.string(),
+    nodes: z.array(worldMapNodeSchema),
+  })
+  .optional();
+
 export const storyProjectSchema = z.object({
   id: z.string(),
   title: z.string(),
@@ -271,6 +345,7 @@ export const storyProjectSchema = z.object({
   genre: z.string(),
   isExample: z.boolean().optional().default(false),
   world: worldSchema,
+  worldMap: worldMapSchema,
   characters: z.array(characterSchema),
   nodes: z.array(plotNodeSchema),
   edges: z.array(plotEdgeSchema),

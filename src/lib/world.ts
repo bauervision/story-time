@@ -35,13 +35,21 @@ export interface WorldPresetDefinition {
 export const WORLD_TECH_LABELS: Record<WorldTechLevel, string> = {
   "": "Unspecified",
   stone_ancient: "Ancient / Bronze & Iron",
-  medieval_preindustrial: "Medieval / Pre-Industrial",
+  mythic_antiquity: "Mythic Antiquity / Gods & Legends",
+  medieval_preindustrial: "Medieval / Western Feudal",
+  east_asian_imperial: "East Asian Imperial / Feudal (Dynastic, Edo, Silk & Steel)",
+  wuxia_martial: "Wuxia / Martial Arts, Sects & Qi",
+  xianxia_mythic: "Xianxia / Eastern Mythic & Spirit Cultivation",
+  age_of_sail_gunpowder: "Age of Sail / Black-Powder & Flintlock (1600s–1700s)",
   industrial_clockwork: "Industrial / Gaslamp & Clockwork",
   modern: "Contemporary / Modern",
   scavenged_salvage: "Scavenged / Post-Collapse Salvage",
   near_future_cyber: "Near-Future / Cybernetic",
   interstellar_ftl: "Interstellar / Deep Space",
-  magic_arcane: "Arcane / Magic-Driven",
+  magic_arcane: "High Arcane / Western Magic-Driven",
+  elemental_spiritual: "Elemental / Animist & Spirit-Bound",
+  magitech_hybrid: "Magitech / Arcane-Industrial Hybrid",
+  biotech_organic: "Biotech / Living Organic Technology",
 };
 
 export const WORLD_PRESETS: Record<WorldSettingPreset, WorldPresetDefinition> = {
@@ -539,6 +547,60 @@ export const WORLD_PRESETS: Record<WorldSettingPreset, WorldPresetDefinition> = 
       },
     ],
   },
+  east_asian_dynastic: {
+    id: "east_asian_dynastic",
+    label: "East Asian Imperial / Wuxia",
+    shortLabel: "East Asian",
+    tagline: "Dynastic courts, misty peaks, silk & steel, martial sects & spirits",
+    accent: "#F43F5E",
+    defaultPlanet: "Earth (Historical / Mythic East Asia)",
+    defaultEra: "1700s — Late Imperial / Edo Era",
+    defaultTech: "east_asian_imperial",
+    defaultAtmosphere:
+      "Misty karst mountain peaks, vermilion temple eaves, bamboo groves, lantern-lit river towns",
+    defaultSociety:
+      "Imperial court bureaucracy, wandering martial sects, river merchant guilds, ancestral shrine orders",
+    recommendedArtStyle: "illustrated_novel",
+    curatedWardrobe: [
+      "Embroidered vermilion & indigo silk robes with layered sash",
+      "Weathered traveler haori over dark martial tunic & cloth leg wraps",
+      "Lacquered lamellar shoulder armor over pleated hakama & straw sandals",
+      "Woven bamboo conical hat with rain-stained linen cloak",
+      "Scholar's brocade robe with wide flowing sleeves and jade waist pendant",
+      "Tattered mountain-sect martial robes tied with hemp cord",
+    ],
+    curatedProps: [
+      "Tasseled jian straight-sword or curved dao in lacquered scabbard",
+      "Carved jade clan pendant & folded iron war-fan",
+      "Calligraphy paper spirit talismans tucked into sash",
+      "Gourd flask slung from braided crimson cord",
+      "Bamboo flute and weathered tea-house straw hat",
+    ],
+    curatedLighting: [
+      "Misty mountain dawn breaking through drifting pine clouds",
+      "Warm crimson paper-lantern glow in a rain-slick courtyard",
+      "Golden autumn ginkgo light across temple steps",
+      "Silvery moonlight over a quiet bamboo forest",
+    ],
+    curatedVisualHints: [
+      "Flowing silk, lacquered wood, hammered bronze, natural ink & mineral pigment tones",
+    ],
+    conflictRules: [
+      {
+        id: "eastasian-modern",
+        label: "Modern western streetwear / electronics",
+        patterns: [
+          /\b(sneakers|hoodie|jeans|t-shirt|smartphone|headphones|sunglasses|baseball\s*cap|business\s*suit|neon\s*jacket)\b/i,
+        ],
+        reason:
+          "Modern western streetwear or electronics clash with an Imperial / Wuxia East Asian setting.",
+        suggestion:
+          "Swap for layered silk/linen robes, martial tunics, straw hats, or lacquered armor.",
+        quickReplacement:
+          "Weathered indigo martial tunic with layered silk sash, cloth leg wraps, and lacquered scabbard",
+      },
+    ],
+  },
   custom: {
     id: "custom",
     label: "Custom World",
@@ -572,6 +634,7 @@ export const WORLD_PRESETS: Record<WorldSettingPreset, WorldPresetDefinition> = 
 export const WORLD_PRESET_ORDER: WorldSettingPreset[] = [
   "post_apocalyptic",
   "high_fantasy",
+  "east_asian_dynastic",
   "cyberpunk",
   "steampunk_victorian",
   "space_opera",

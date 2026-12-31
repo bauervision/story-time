@@ -1,6 +1,7 @@
 import type { StoryProject } from "@/types/story";
 
-export type ApiUsageEndpoint = "character-look" | "character-check" | "world-style-analyze";
+export type ApiUsageEndpoint =
+  "character-look" | "character-check" | "world-style-analyze" | "world-map";
 
 export interface ApiUsageEvent {
   id: string;

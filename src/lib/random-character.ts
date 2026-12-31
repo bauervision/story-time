@@ -552,6 +552,68 @@ const WORLD_CREATURES: Record<WorldSettingPreset, readonly CreatureBlueprint[]> 
       distinctiveDetails: "Notched war-scar across chest, frost crystals clinging to wingtips",
     },
   ],
+  east_asian_dynastic: [
+    {
+      name: "Jade Cloud-Kirin",
+      archetype: "Celestial Mountain Guardian",
+      role: "mentor",
+      ageRange: "Ancient spirit beast (~6ft at shoulder)",
+      buildAndHeight:
+        "Graceful stag-and-dragon chimeric beast with flowing cloud-like mane and cloven jade hooves",
+      faceAndFeatures:
+        "Swept gilded antlers, serene luminous amber eyes, curling dragon-whiskers along muzzle",
+      hair: "Iridescent celadon-jade scales transitioning into swirling ivory cloud-tufts along fetlocks",
+      clothingStyle:
+        "Natural celestial mane draped with a weathered crimson temple prayer-ribbon and brass bell",
+      distinctiveDetails:
+        "Wisps of golden incense mist rising from hooves, delicate carved-jade sheen on antlers",
+    },
+    {
+      name: "Ink-Mist Kitsune",
+      archetype: "Trickster Shrine Spirit",
+      role: "foil",
+      ageRange: "Five-century spirit (~3.5ft tall)",
+      buildAndHeight:
+        "Lithe oversized fox spirit with five sweeping ink-tipped tails fanning like calligraphy brushstrokes",
+      faceAndFeatures:
+        "Sharp cunning vermilion-rimmed golden eyes, elongated fox ears, subtle crimson shrine markings",
+      hair: "Silky snow-white coat blending into smoky sumi-ink black along paws and tail tips",
+      clothingStyle:
+        "Tattered vermilion silk shrine scarf knotted around neck with a small cracked jade talisman",
+      distinctiveDetails:
+        "Faint pale-blue foxfire wisps floating near tail tips, ink-like shadows drifting off fur",
+    },
+    {
+      name: "River-Mist Lung Dragon",
+      archetype: "Sovereign River Serpent",
+      role: "antagonist",
+      ageRange: "Millennia-old wyrm (coiled ~9ft tall)",
+      buildAndHeight:
+        "Serpentine wingless Eastern dragon coiled upright in mist with four five-clawed limbs",
+      faceAndFeatures:
+        "Flowing ivory whiskers, swept coral-red antlers, blazing turquoise eyes, proud imperial snout",
+      hair: "Layered Prussian-blue and bronze scales with a flowing mane of white river-foam hair",
+      clothingStyle:
+        "Natural imperial dragon carapace with an ancient tarnished bronze seal-ring around one horn",
+      distinctiveDetails:
+        "Pearlescent mist curling around claws, faint water-ink ripples shimmering on scales",
+    },
+    {
+      name: "Bamboo-Peak Tengu",
+      archetype: "Mountain Sword-Spirit",
+      role: "foil",
+      ageRange: "Weathered elder spirit (~6.5ft tall)",
+      buildAndHeight:
+        "Tall winged avian-humanoid mountain warrior with sweeping raven wings and sharp clawed feet",
+      faceAndFeatures:
+        "Fierce crimson-tinted avian visage, piercing golden eyes, sharp curved dark beak",
+      hair: "Dense glossy black flight feathers and wild wind-tossed white mountain hair",
+      clothingStyle:
+        "Weathered yamabushi mountain-ascetic robes, rope sash, miniature lacquered forehead cap",
+      distinctiveDetails:
+        "Feathered wind-fan tucked at belt, chipped wooden geta sandals, battle-worn sword scabbard",
+    },
+  ],
   steampunk_victorian: [
     {
       name: "Brass-Hound Automaton Mk.IV",

@@ -14,6 +14,7 @@ import {
   GitBranch,
   Globe,
   Lightbulb,
+  Map as MapIcon,
   Pencil,
   Plus,
   RefreshCw,
@@ -30,6 +31,7 @@ import { BrainstormView, type FormulatePlotPayload } from "@/components/brainsto
 import { CharacterCheckView } from "@/components/check/CharacterCheckView";
 import { CharacterCodexView } from "@/components/codex/CharacterCodexView";
 import { PlotFlowView } from "@/components/flow/PlotFlowView";
+import { WorldMapView } from "@/components/map/WorldMapView";
 import { LandingPage, type OnboardingStartPayload } from "@/components/onboarding/LandingPage";
 import { ApiUsageModal } from "@/components/usage/ApiUsageModal";
 import { WorldDesignerView } from "@/components/world/WorldDesignerView";
@@ -83,6 +85,7 @@ import type {
   StoryProject,
   StoryWorkspaceData,
   StoryWorld,
+  WorldMapData,
   WorkspaceTab,
 } from "@/types/story";
 
@@ -102,6 +105,10 @@ export function StoryWorkspace() {
     characterId: string | null;
     nodeId: string | null;
   }>({ characterId: null, nodeId: null });
+  const [mapFocusTarget, setMapFocusTarget] = useState<{
+    mapNodeId?: string;
+    regionId?: string;
+  } | null>(null);
 
   // Auth & Cloud Sync state
   const [user, setUser] = useState<AuthUserSummary | null>(null);
@@ -1110,6 +1117,16 @@ export function StoryWorkspace() {
     [updateActiveStory],
   );
 
+  const handleUpdateWorldMap = useCallback(
+    (nextMap: WorldMapData) => {
+      updateActiveStory((story) => ({
+        ...story,
+        worldMap: nextMap,
+      }));
+    },
+    [updateActiveStory],
+  );
+
   // --- Cross-view Navigation ---
   const handleLaunchCheck = useCallback((characterId: string, nodeId?: string) => {
     setCheckTarget({ characterId, nodeId: nodeId ?? null });
@@ -1124,6 +1141,11 @@ export function StoryWorkspace() {
   const handleJumpToCharacter = useCallback((characterId: string) => {
     setSelectedCharacterId(characterId);
     setActiveTab("codex");
+  }, []);
+
+  const handleJumpToMapRegion = useCallback((mapNodeId?: string, regionId?: string) => {
+    setMapFocusTarget(mapNodeId || regionId ? { mapNodeId, regionId } : null);
+    setActiveTab("map");
   }, []);
 
   const worldIsSet = isWorldConfigured(activeStory.world);
@@ -1172,6 +1194,15 @@ export function StoryWorkspace() {
       shortLabel: "Check",
       badge: String(activeStory.checks.length),
       icon: Scale,
+    },
+    {
+      id: "map",
+      label: "World Map",
+      shortLabel: "Map",
+      badge: String(
+        (activeStory.worldMap?.nodes ?? []).reduce((acc, n) => acc + n.regions.length, 0),
+      ),
+      icon: MapIcon,
     },
   ];
 
@@ -1688,6 +1719,7 @@ export function StoryWorkspace() {
             onLaunchCheck={handleLaunchCheck}
             onJumpToNode={handleJumpToNode}
             onJumpToWorld={() => setActiveTab("world")}
+            onJumpToMapRegion={handleJumpToMapRegion}
             onOpenExampleStory={handleOpenExampleStory}
             onOpenApiUsage={() => {
               apiUsage.refresh();
@@ -1723,6 +1755,19 @@ export function StoryWorkspace() {
             onJumpToCharacter={handleJumpToCharacter}
           />
         )}
+
+        {activeTab === "map" && (
+          <WorldMapView
+            story={activeStory}
+            initialFocus={mapFocusTarget}
+            onUpdateWorldMap={handleUpdateWorldMap}
+            onJumpToCharacter={handleJumpToCharacter}
+            onOpenApiUsage={() => {
+              apiUsage.refresh();
+              setApiUsageModalOpen(true);
+            }}
+          />
+        )}
       </main>
 
       {/* Mobile Bottom Tab Bar */}
@@ -1730,7 +1775,7 @@ export function StoryWorkspace() {
         aria-label="Mobile workspace navigation"
         className="md:hidden shrink-0 border-t border-[#1E2638] bg-[#0C1018]/95 backdrop-blur pb-safe"
       >
-        <div className="grid grid-cols-5 px-1 py-1.5 gap-0.5">
+        <div className="grid grid-cols-6 px-1 py-1.5 gap-0.5">
           {navTabs.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;

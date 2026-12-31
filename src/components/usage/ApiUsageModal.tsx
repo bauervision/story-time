@@ -106,7 +106,7 @@ export function ApiUsageModal({
 
       if (ev.status === "error") errorCalls += 1;
 
-      if (ev.endpoint === "character-look") {
+      if (ev.endpoint === "character-look" || ev.endpoint === "world-map") {
         imageCalls += 1;
         imageCost += cost;
         if (ev.status === "ok" && ev.imagesGenerated > 0) imageSuccess += 1;
@@ -202,8 +202,10 @@ export function ApiUsageModal({
   }, [activeImagePricing.id, compareVolume, prefs.imageGenPaused]);
 
   const filteredEvents = useMemo(() => {
-    if (filter === "images") return events.filter((e) => e.endpoint === "character-look");
-    if (filter === "text") return events.filter((e) => e.endpoint !== "character-look");
+    if (filter === "images")
+      return events.filter((e) => e.endpoint === "character-look" || e.endpoint === "world-map");
+    if (filter === "text")
+      return events.filter((e) => e.endpoint !== "character-look" && e.endpoint !== "world-map");
     if (filter === "errors") return events.filter((e) => e.status === "error");
     return events;
   }, [events, filter]);
@@ -548,7 +550,7 @@ export function ApiUsageModal({
                 </div>
               ) : (
                 filteredEvents.map((ev) => {
-                  const isImage = ev.endpoint === "character-look";
+                  const isImage = ev.endpoint === "character-look" || ev.endpoint === "world-map";
                   return (
                     <div
                       key={ev.id}

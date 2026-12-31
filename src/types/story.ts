@@ -85,13 +85,14 @@ export type BrainstormEdgeKind =
 
 export type CheckVerdict = "aligned" | "tension" | "out_of_character";
 
-export type WorkspaceTab = "world" | "sparks" | "codex" | "flow" | "check";
+export type WorkspaceTab = "world" | "sparks" | "codex" | "flow" | "check" | "map";
 
 export type WorldSettingPreset =
   | "custom"
   | "post_apocalyptic"
   | "cyberpunk"
   | "high_fantasy"
+  | "east_asian_dynastic"
   | "steampunk_victorian"
   | "space_opera"
   | "modern_contemporary"
@@ -103,13 +104,21 @@ export type WorldSettingPreset =
 export type WorldTechLevel =
   | ""
   | "stone_ancient"
+  | "mythic_antiquity"
   | "medieval_preindustrial"
+  | "east_asian_imperial"
+  | "wuxia_martial"
+  | "xianxia_mythic"
+  | "age_of_sail_gunpowder"
   | "industrial_clockwork"
   | "modern"
   | "scavenged_salvage"
   | "near_future_cyber"
   | "interstellar_ftl"
-  | "magic_arcane";
+  | "magic_arcane"
+  | "elemental_spiritual"
+  | "magitech_hybrid"
+  | "biotech_organic";
 
 export interface WorldLocation {
   id: string;
@@ -243,6 +252,73 @@ export interface CharacterCheckRecord {
   createdAt: string;
 }
 
+export type WorldMapLevel = "world" | "continent" | "region";
+
+export type WorldMapStyle =
+  | "parchment_atlas"
+  | "ink_wash_scroll"
+  | "fantasy_illustrated"
+  | "topographic_satellite"
+  | "tactical_dark";
+
+export type MapRegionKind = "region" | "city" | "landmark" | "biome" | "route";
+
+/** Normalized percentage bounding box on a map (0..100) */
+export interface MapSelectionBox {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+export interface WorldMapVersion {
+  id: string;
+  version: string;
+  major: number;
+  minor: number;
+  label: string;
+  promptUsed: string;
+  editInstruction: string;
+  selectionBox: MapSelectionBox | null;
+  thumbnailDataUrl: string | null;
+  imageStorageKey: string | null;
+  model: string;
+  createdAt: string;
+}
+
+export interface WorldMapRegion {
+  id: string;
+  name: string;
+  kind: MapRegionKind;
+  color: string;
+  bounds: MapSelectionBox;
+  summary: string;
+  characterIds: string[];
+  childMapNodeId: string | null;
+  createdAt: string;
+}
+
+export interface WorldMapNode {
+  id: string;
+  name: string;
+  level: WorldMapLevel;
+  parentId: string | null;
+  parentRegionId: string | null;
+  parentBounds: MapSelectionBox | null;
+  mapStyle: WorldMapStyle;
+  terrainPrompt: string;
+  loreNotes: string;
+  versions: WorldMapVersion[];
+  activeVersionId: string | null;
+  regions: WorldMapRegion[];
+  updatedAt: string;
+}
+
+export interface WorldMapData {
+  activeNodeId: string;
+  nodes: WorldMapNode[];
+}
+
 export interface StoryProject {
   id: string;
   title: string;
@@ -250,6 +326,7 @@ export interface StoryProject {
   genre: string;
   isExample?: boolean;
   world: StoryWorld;
+  worldMap?: WorldMapData;
   characters: CharacterProfile[];
   nodes: PlotNode[];
   edges: PlotEdge[];

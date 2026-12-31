@@ -5,6 +5,7 @@ import {
   ArrowUpRight,
   ChevronLeft,
   Link2,
+  MapPin,
   Palette,
   Plus,
   Quote,
@@ -37,6 +38,7 @@ import {
   type RandomRollTarget,
 } from "@/lib/random-character";
 import { isWorldConfigured, WORLD_PRESETS } from "@/lib/world";
+import { findCharacterHomeRegions } from "@/lib/world-map";
 import type {
   CharacterLookVersion,
   CharacterProfile,
@@ -56,6 +58,7 @@ interface CharacterCodexViewProps {
   onLaunchCheck: (characterId: string, nodeId?: string) => void;
   onJumpToNode: (nodeId: string) => void;
   onJumpToWorld?: () => void;
+  onJumpToMapRegion?: (mapNodeId?: string, regionId?: string) => void;
   onOpenExampleStory?: () => void;
   onOpenApiUsage?: () => void;
 }
@@ -72,6 +75,7 @@ export function CharacterCodexView({
   onLaunchCheck,
   onJumpToNode,
   onJumpToWorld,
+  onJumpToMapRegion,
   onOpenExampleStory,
   onOpenApiUsage,
 }: CharacterCodexViewProps) {
@@ -279,6 +283,10 @@ export function CharacterCodexView({
 
   const enneaName = activeCharacter ? formatEnneagramName(activeCharacter.enneagram) : null;
   const enneaBadge = activeCharacter ? formatEnneagramBadge(activeCharacter.enneagram) : null;
+  const activeHomeRegions = useMemo(
+    () => (activeCharacter ? findCharacterHomeRegions(story.worldMap, activeCharacter.id) : []),
+    [story.worldMap, activeCharacter],
+  );
 
   return (
     <div className="flex h-full w-full overflow-hidden">
@@ -527,6 +535,22 @@ export function CharacterCodexView({
                       <span className="rounded-md border border-[#242E44] bg-[#121725] px-2 py-0.5 text-[10px] text-slate-400">
                         {activeCharacter.gender}
                       </span>
+                    )}
+                    {activeHomeRegions.length > 0 && onJumpToMapRegion && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onJumpToMapRegion(
+                            activeHomeRegions[0]!.mapNode.id,
+                            activeHomeRegions[0]!.region.id,
+                          )
+                        }
+                        title="View character's homeland on the World Map"
+                        className="inline-flex items-center gap-1 rounded-md border border-emerald-400/35 bg-emerald-500/15 px-2 py-0.5 text-[10px] font-medium text-emerald-200 hover:bg-emerald-500/25 transition-colors"
+                      >
+                        <MapPin className="h-2.5 w-2.5" />
+                        {activeHomeRegions[0]!.region.name}
+                      </button>
                     )}
                   </div>
                 </div>
