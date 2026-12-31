@@ -542,21 +542,30 @@ export function CharacterLookStudio({
         }),
       });
 
-      const payload = (await response.json()) as {
+      const rawText = await response.text();
+      let payload: {
         imageDataUrl?: string;
         promptUsed?: string;
         model?: string;
         modelNote?: string;
         error?: string;
         usageEvent?: ApiUsageEvent;
-      };
+      } = {};
+      try {
+        payload = rawText ? (JSON.parse(rawText) as typeof payload) : {};
+      } catch {
+        setError(
+          `Server returned HTTP ${response.status} (unexpected non-JSON response). Restart pnpm dev and retry.`,
+        );
+        return;
+      }
 
       if (payload.usageEvent) {
         recordClientUsageEvent(payload.usageEvent);
       }
 
       if (!response.ok || !payload.imageDataUrl) {
-        setError(payload.error ?? "Could not generate character render.");
+        setError(payload.error ?? `Could not generate character render (HTTP ${response.status}).`);
         return;
       }
 
@@ -594,8 +603,11 @@ export function CharacterLookStudio({
       if (editNote && !options?.specOverride) {
         setDirectEditText("");
       }
-    } catch {
-      setError("Network error while calling /api/character-look.");
+    } catch (err: unknown) {
+      const detail = err instanceof Error && err.message ? ` (${err.message})` : "";
+      setError(
+        `Could not reach /api/character-look${detail}. Make sure your dev server (pnpm dev) is running and restart it if it was interrupted.`,
+      );
     } finally {
       setGenerating(false);
       setGeneratingStatus("");
@@ -735,8 +747,8 @@ export function CharacterLookStudio({
   return (
     <section id="codex-look" className="flex h-full min-h-0 flex-col overflow-hidden">
       {/* Main Studio Controls (tightened vertical rhythm so new characters fit cleanly without scrolling) */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 pt-3 pb-3">
-        <div className="w-full max-w-5xl rounded-2xl border border-[#222B3F] bg-[#101522] p-3.5 sm:p-4 space-y-3">
+      <div className="flex-1 min-h-0 overflow-y-auto px-4 sm:px-5 pt-2.5 pb-2">
+        <div className="w-full max-w-5xl rounded-2xl border border-[#222B3F] bg-[#101522] p-3 sm:p-3.5 space-y-2.5">
           {/* Compact Studio Toolbar */}
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex flex-wrap items-center gap-2">
@@ -1126,9 +1138,9 @@ export function CharacterLookStudio({
               )}
 
               {/* Subject / Gender + Style + Random Inspiration + Framing / View / Pose / Background */}
-              <div className="rounded-xl border border-[#1E263A] bg-[#0B0F18] p-3.5 space-y-3">
+              <div className="rounded-xl border border-[#1E263A] bg-[#0B0F18] p-3 space-y-2">
                 {/* Subject / Gender Selector (moved directly into Look Studio) */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-[#1A2132]">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-[#1A2132]">
                   <div className="space-y-1.5">
                     <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
                       Subject / Gender
