@@ -630,12 +630,16 @@ export function buildCharacterLookPrompt(params: {
 
   const hasCustomStyleRef = Boolean(customStyleReference);
   const customStyleNotes = customStyleReference?.notes?.trim() || "";
-  const visualStyleLine = hasCustomStyleRef
-    ? `PRIMARY VISUAL STYLE (STRICTLY REPLICATE ATTACHED WORLD STYLE REFERENCE${customStyleReference?.name ? ` "${customStyleReference.name}"` : ""}):\n${
-        customStyleNotes ||
-        "Faithfully reproduce the exact artistic medium, linework/brushwork, facial and eye stylization, shading technique, color palette harmony, and surface texture shown in the attached World Style Reference image."
-      }\nCRITICAL STYLE-TRANSFER RULE: Every brushstroke, line weight, eye/face proportion, skin shading style, fabric rendering, and color harmony MUST look as though painted/illustrated by the EXACT same artist and in the EXACT same medium as the World Style Reference image — do NOT default to generic modern digital concept art or photorealistic 3D. Copy ONLY the artistic style (never copy the person, outfit, or background scenery from the reference).${isModelingSheet ? " Keep proportions anatomically consistent, evenly lit, and clean for 3D modeling reference." : ""}`
-    : `Visual Style: ${styleMeta.promptCue}.${isModelingSheet ? " Keep proportions anatomically consistent, evenly lit, and clean for 3D modeling reference." : ""}`;
+  const visualStyleLine = baseVersionLabel
+    ? `Visual Style: STRICTLY PRESERVE THE EXACT ARTISTIC RENDERING STYLE, MEDIUM, SHADING, LIGHTING, BRUSHWORK, AND SURFACE TEXTURE OF ATTACHED BASE IMAGE [${baseVersionLabel}]${
+        customStyleNotes ? ` (${customStyleNotes})` : ""
+      } — do NOT convert to a different art style, do NOT flatten painterly/3D shading into 2D outlines, and do NOT change the rendering medium.${isModelingSheet ? " Keep proportions anatomically consistent, evenly lit, and clean for 3D modeling reference." : ""}`
+    : hasCustomStyleRef
+      ? `PRIMARY VISUAL STYLE (STRICTLY REPLICATE ATTACHED WORLD STYLE REFERENCE${customStyleReference?.name ? ` "${customStyleReference.name}"` : ""}):\n${
+          customStyleNotes ||
+          "Faithfully reproduce the exact artistic medium, linework/brushwork, facial and eye stylization, shading technique, color palette harmony, and surface texture shown in the attached World Style Reference image."
+        }\nCRITICAL STYLE-TRANSFER RULE: Every brushstroke, line weight, eye/face proportion, skin shading style, fabric rendering, and color harmony MUST look as though painted/illustrated by the EXACT same artist and in the EXACT same medium as the World Style Reference image — do NOT default to generic modern digital concept art or photorealistic 3D. Copy ONLY the artistic style (never copy the person, outfit, or background scenery from the reference).${isModelingSheet ? " Keep proportions anatomically consistent, evenly lit, and clean for 3D modeling reference." : ""}`
+      : `Visual Style: ${styleMeta.promptCue}.${isModelingSheet ? " Keep proportions anatomically consistent, evenly lit, and clean for 3D modeling reference." : ""}`;
 
   const lines: string[] = [
     isCreature

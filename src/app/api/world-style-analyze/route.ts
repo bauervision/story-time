@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { extractGeminiUsage, type ApiUsageEvent } from "@/lib/api-usage";
 import { appendServerUsageEvent, computeKeyFingerprint } from "@/lib/api-usage-server";
+import { callGeminiTextGenerateContent, getConfiguredTextModel } from "@/lib/gemini-models";
 
 const requestSchema = z.object({
   imageDataUrl: z.string().min(32).max(3_000_000),
@@ -65,7 +66,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Unsupported image format." }, { status: 400 });
   }
 
-  const model = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
+  const preferredModel = getConfiguredTextModel();
   const keyFingerprint = computeKeyFingerprint(apiKey);
   const startedAt = Date.now();
 
@@ -86,14 +87,10 @@ export async function POST(request: Request) {
   ].join("\n");
 
   try {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
-      },
-      body: JSON.stringify({
+    const { response, modelUsed: model } = await callGeminiTextGenerateContent({
+      apiKey,
+      preferredModel,
+      body: {
         contents: [
           {
             role: "user",
@@ -107,7 +104,7 @@ export async function POST(request: Request) {
           temperature: 0.35,
           responseMimeType: "application/json",
         },
-      }),
+      },
     });
 
     const durationMs = Math.max(1, Date.now() - startedAt);
@@ -139,7 +136,7 @@ export async function POST(request: Request) {
       await appendServerUsageEvent(usageEvent);
       return NextResponse.json(
         {
-          error: `Gemini Vision returned ${response.status}.`,
+          error: `Gemini Vision (${model}) returned ${response.status}. ${errorText.slice(0, 140)}`,
           detail: errorText.slice(0, 260),
           usageEvent,
         },

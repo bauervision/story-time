@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { extractGeminiUsage, type ApiUsageEvent } from "@/lib/api-usage";
 import { appendServerUsageEvent, computeKeyFingerprint } from "@/lib/api-usage-server";
+import { callGeminiTextGenerateContent, getConfiguredTextModel } from "@/lib/gemini-models";
 
 const requestSchema = z.object({
   storyTitle: z.string().min(1).max(200),
@@ -64,7 +65,7 @@ const aiResponseSchema = z.object({
 
 export async function GET() {
   const configured = Boolean(process.env.GEMINI_API_KEY?.trim());
-  const model = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
+  const model = getConfiguredTextModel();
   return NextResponse.json({ aiConfigured: configured, model });
 }
 
@@ -98,7 +99,7 @@ export async function POST(request: Request) {
 
   const { storyTitle, storyGenre, worldSummary, scenario, character, sceneContext, upstreamBeats } =
     parsed.data;
-  const model = process.env.GEMINI_MODEL?.trim() || "gemini-2.5-flash";
+  const preferredModel = getConfiguredTextModel();
 
   const upstreamText =
     upstreamBeats.length > 0
@@ -164,23 +165,22 @@ export async function POST(request: Request) {
 
   const keyFingerprint = computeKeyFingerprint(apiKey);
   const startedAt = Date.now();
+  let model = preferredModel;
 
   try {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-    const response = await fetch(endpoint, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
-      },
-      body: JSON.stringify({
+    const call = await callGeminiTextGenerateContent({
+      apiKey,
+      preferredModel,
+      body: {
         contents: [{ role: "user", parts: [{ text: prompt }] }],
         generationConfig: {
           temperature: 0.45,
           responseMimeType: "application/json",
         },
-      }),
+      },
     });
+    const response = call.response;
+    model = call.modelUsed;
 
     const durationMs = Math.max(1, Date.now() - startedAt);
 

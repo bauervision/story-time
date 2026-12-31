@@ -532,13 +532,14 @@ export function CharacterLookStudio({
               ? `Refine (${LOOK_CAMERA_VIEW_META[effectiveSpec.cameraView].shortLabel})`
               : `Clean Fresh (${LOOK_CAMERA_VIEW_META[effectiveSpec.cameraView].shortLabel})`;
 
-      // Attach World Style Reference on fresh passes (skip on baseReference turnarounds/edits since the base already carries the style)
+      // Attach World Style Reference image on fresh passes; on baseReference turnarounds/edits,
+      // send the Style DNA text (zero extra image tokens) so the exact artistic style stays locked.
       const worldStyleReference =
-        !baseReference && useWorldStyleRef && world.styleReferenceDataUrl
+        useWorldStyleRef && world.styleReferenceDataUrl
           ? {
               name: world.styleReferenceName ?? "",
               notes: world.styleReferenceNotes ?? "",
-              imageDataUrl: world.styleReferenceDataUrl,
+              imageDataUrl: baseReference ? null : world.styleReferenceDataUrl,
             }
           : null;
 

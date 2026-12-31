@@ -150,13 +150,27 @@ export function getModelPricing(modelId: string): ModelPricingSpec {
       shortLabel: modelId.replace(/^gemini-/, ""),
     };
   }
-  if (normalized.includes("2.5-pro") || normalized.includes("3-pro")) {
-    return MODEL_PRICING_CATALOG[4]!;
+  if (
+    normalized.includes("2.5-pro") ||
+    normalized.includes("3-pro") ||
+    normalized.includes("pro")
+  ) {
+    return {
+      ...MODEL_PRICING_CATALOG[4]!,
+      id: modelId,
+      label: modelId,
+      shortLabel: modelId.replace(/^gemini-/, ""),
+    };
   }
   if (normalized.includes("2.0-flash")) {
     return MODEL_PRICING_CATALOG[5]!;
   }
-  return MODEL_PRICING_CATALOG[3]!;
+  return {
+    ...MODEL_PRICING_CATALOG[3]!,
+    id: modelId || MODEL_PRICING_CATALOG[3]!.id,
+    label: modelId || MODEL_PRICING_CATALOG[3]!.label,
+    shortLabel: (modelId || "flash").replace(/^gemini-/, ""),
+  };
 }
 
 interface GeminiModalityTokenDetail {

@@ -407,13 +407,27 @@ export function CharacterCodexView({
           onUpdateVersionMeta={handleUpdateVersionMeta}
           onDeleteVersion={handleDeleteVersion}
           worldShortLabel={
-            isWorldConfigured(story.world)
+            isWorldConfigured(story.world) && story.world?.settingPreset !== "custom"
               ? WORLD_PRESETS[story.world?.settingPreset ?? "custom"]?.shortLabel
+              : undefined
+          }
+          worldStyleRefName={
+            story.world?.styleReferenceDataUrl
+              ? story.world.styleReferenceName || "Custom Style"
               : undefined
           }
           stageRenderStatus={stageRenderStatus}
           rollAgeGroup={rollAgeGroup}
           onChangeRollAgeGroup={setRollAgeGroup}
+          onUpdateLookSpec={(patch) =>
+            onUpdateCharacter(activeCharacter.id, {
+              lookSpec: {
+                ...createEmptyLookSpec(),
+                ...activeCharacter.lookSpec,
+                ...patch,
+              },
+            })
+          }
           onRandomizeCharacter={(target: RandomRollTarget) =>
             onUpdateCharacter(
               activeCharacter.id,

@@ -140,7 +140,7 @@ const lookRequestSchema = z.object({
     .object({
       name: z.string().max(120).optional().default(""),
       notes: z.string().max(2000).optional().default(""),
-      imageDataUrl: z.string().max(2_500_000),
+      imageDataUrl: z.string().max(2_500_000).nullable().optional(),
     })
     .nullable()
     .optional(),
@@ -309,12 +309,13 @@ export async function POST(request: Request) {
     })),
     editInstruction,
     baseVersionLabel: baseReference?.versionLabel,
-    customStyleReference: worldStyleReference?.imageDataUrl
-      ? {
-          name: worldStyleReference.name,
-          notes: worldStyleReference.notes,
-        }
-      : null,
+    customStyleReference:
+      worldStyleReference?.imageDataUrl || worldStyleReference?.notes?.trim()
+        ? {
+            name: worldStyleReference.name,
+            notes: worldStyleReference.notes,
+          }
+        : null,
   });
 
   if (!apiKey) {

@@ -6,13 +6,14 @@ import {
   readServerUsageEvents,
 } from "@/lib/api-usage-server";
 
+import { getConfiguredTextModel } from "@/lib/gemini-models";
+
 const DEFAULT_IMAGE_MODEL = "gemini-2.5-flash-image";
-const DEFAULT_TEXT_MODEL = "gemini-2.5-flash";
 
 export async function GET() {
   const apiKey = process.env.GEMINI_API_KEY?.trim() ?? "";
   const imageModel = process.env.GEMINI_IMAGE_MODEL?.trim() || DEFAULT_IMAGE_MODEL;
-  const textModel = process.env.GEMINI_MODEL?.trim() || DEFAULT_TEXT_MODEL;
+  const textModel = getConfiguredTextModel();
   const events = await readServerUsageEvents();
 
   return NextResponse.json({

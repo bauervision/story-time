@@ -30,6 +30,7 @@ import {
 } from "@/lib/enneagram";
 import { deleteLookImage, exportTransparentPngDataUrl, loadLookImage } from "@/lib/image-store";
 import {
+  isCreatureGender,
   RANDOM_AGE_GROUP_OPTIONS,
   type RandomAgeGroup,
   type RandomRollTarget,
@@ -41,6 +42,7 @@ interface CharacterStagePanelProps {
   collapsed: boolean;
   isOnLookTab: boolean;
   worldShortLabel?: string;
+  worldStyleRefName?: string;
   remixVersionIds: string[];
   stageRenderStatus: {
     generating: boolean;
@@ -50,6 +52,7 @@ interface CharacterStagePanelProps {
   };
   rollAgeGroup: RandomAgeGroup;
   onChangeRollAgeGroup: (age: RandomAgeGroup) => void;
+  onUpdateLookSpec: (patch: Partial<CharacterLookSpec>) => void;
   onToggleCollapse: () => void;
   onSelectActiveVersion: (versionId: string) => void;
   onToggleRemixVersion: (version: CharacterLookVersion) => void;
@@ -87,10 +90,12 @@ export function CharacterStagePanel({
   collapsed,
   isOnLookTab,
   worldShortLabel,
+  worldStyleRefName,
   remixVersionIds,
   stageRenderStatus,
   rollAgeGroup,
   onChangeRollAgeGroup,
+  onUpdateLookSpec,
   onToggleCollapse,
   onSelectActiveVersion,
   onToggleRemixVersion,
@@ -140,12 +145,7 @@ export function CharacterStagePanel({
     : null;
   const activeSnap = activeVersion ? normalizeSpec(activeVersion.specSnapshot) : null;
   const draftSpec = useMemo(() => normalizeSpec(character.lookSpec), [character.lookSpec]);
-  const draftDetailsSummary = [
-    draftSpec.ageRange,
-    draftSpec.buildAndHeight,
-    draftSpec.hair,
-    draftSpec.clothingStyle,
-  ].filter((v) => v.trim().length > 0);
+  const isCreature = isCreatureGender(character.gender);
   const isCutout = activeSnap?.backgroundMode !== "world_scene";
   const activeInRemix = Boolean(activeVersion && remixVersionIds.includes(activeVersion.id));
 
@@ -381,67 +381,154 @@ export function CharacterStagePanel({
             />
           </button>
         ) : (
-          <div className="flex h-full w-full flex-col items-center justify-center rounded-2xl border border-dashed border-[#222B3F] bg-[#0B0F18]/60 p-6 text-center space-y-4">
-            <div
-              style={{ borderColor: `${character.color}45` }}
-              className="flex h-14 w-14 items-center justify-center rounded-2xl border bg-[#111726]"
-            >
-              <ImagePlus className="h-6 w-6 text-slate-400" />
-            </div>
-
-            <div className="space-y-1.5 max-w-[260px]">
-              <p className="text-xs font-semibold text-slate-100">Ready for First Render (v1.0)</p>
-              <p className="text-[11px] leading-relaxed text-slate-400">
-                {draftDetailsSummary.length > 0
-                  ? "Your look specs are dialed in — kick off your first full-body render right below."
-                  : "Roll a character or creature below, or tweak visual details on the right, then render."}
-              </p>
-            </div>
-
-            {/* Live Stage Readiness Pills */}
-            <div className="flex flex-wrap items-center justify-center gap-1 max-w-[280px]">
-              {character.gender && (
-                <span className="rounded-md border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-sky-200">
-                  {character.gender}
-                </span>
-              )}
-              <span className="rounded-md border border-[#242F47] bg-[#121827] px-2 py-0.5 text-[10px] text-sky-300">
-                {LOOK_ART_STYLE_META[draftSpec.artStyle].shortLabel}
-              </span>
-              <span className="rounded-md border border-[#242F47] bg-[#121827] px-2 py-0.5 text-[10px] text-slate-300">
-                {LOOK_FRAMING_META[draftSpec.framing].shortLabel}
-              </span>
-              <span className="rounded-md border border-[#242F47] bg-[#121827] px-2 py-0.5 text-[10px] text-slate-300">
-                {LOOK_CAMERA_VIEW_META[draftSpec.cameraView].shortLabel}
-              </span>
-              <span className="rounded-md border border-[#242F47] bg-[#121827] px-2 py-0.5 text-[10px] text-slate-300">
-                {LOOK_POSE_META[draftSpec.pose].shortLabel}
-              </span>
-              <span
-                className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold ${
-                  draftSpec.backgroundMode === "no_background"
-                    ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-200"
-                    : draftSpec.backgroundMode === "world_scene"
-                      ? "border-amber-400/40 bg-amber-500/15 text-amber-200"
-                      : "border-[#242F47] bg-[#121827] text-indigo-200"
-                }`}
-              >
-                {LOOK_BACKGROUND_META[draftSpec.backgroundMode].shortLabel}
-              </span>
-            </div>
-
-            {draftDetailsSummary.length > 0 && (
-              <div className="w-full max-w-[260px] rounded-xl border border-[#1E263A] bg-[#0D121E] px-3 py-2 text-left text-[11px] text-slate-300 space-y-0.5">
-                {draftDetailsSummary.slice(0, 3).map((line) => (
-                  <p key={line} className="truncate">
-                    · {line}
+          <div className="flex h-full w-full flex-col rounded-2xl border border-dashed border-[#222B3F] bg-[#0B0F18]/70 p-3.5 overflow-hidden">
+            {/* Compact Top Header + Live Readiness Pills */}
+            <div className="shrink-0 space-y-2 pb-2.5 border-b border-[#1A2234]">
+              <div className="flex items-center gap-2.5">
+                <div
+                  style={{ borderColor: `${character.color}45` }}
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border bg-[#111726]"
+                >
+                  <ImagePlus className="h-4 w-4 text-slate-400" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-slate-100">
+                    Ready for First Render (v1.0)
                   </p>
-                ))}
+                  <p className="text-[10px] text-slate-400">
+                    Roll a starting point below, then tweak any detail inline before rendering.
+                  </p>
+                </div>
               </div>
-            )}
 
+              <div className="flex flex-wrap items-center gap-1">
+                {character.gender && (
+                  <span className="rounded-md border border-sky-400/40 bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-200">
+                    {character.gender}
+                  </span>
+                )}
+                {worldStyleRefName ? (
+                  <span className="rounded-md border border-indigo-400/45 bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-200 truncate max-w-[140px]">
+                    Ref: {worldStyleRefName}
+                  </span>
+                ) : (
+                  <span className="rounded-md border border-[#242F47] bg-[#121827] px-1.5 py-0.5 text-[10px] text-sky-300">
+                    {LOOK_ART_STYLE_META[draftSpec.artStyle].shortLabel}
+                  </span>
+                )}
+                <span className="rounded-md border border-[#242F47] bg-[#121827] px-1.5 py-0.5 text-[10px] text-slate-300">
+                  {LOOK_FRAMING_META[draftSpec.framing].shortLabel}
+                </span>
+                <span className="rounded-md border border-[#242F47] bg-[#121827] px-1.5 py-0.5 text-[10px] text-slate-300">
+                  {LOOK_CAMERA_VIEW_META[draftSpec.cameraView].shortLabel}
+                </span>
+                <span className="rounded-md border border-[#242F47] bg-[#121827] px-1.5 py-0.5 text-[10px] text-slate-300">
+                  {LOOK_POSE_META[draftSpec.pose].shortLabel}
+                </span>
+                <span
+                  className={`rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
+                    draftSpec.backgroundMode === "no_background"
+                      ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-200"
+                      : draftSpec.backgroundMode === "world_scene"
+                        ? "border-amber-400/40 bg-amber-500/15 text-amber-200"
+                        : "border-[#242F47] bg-[#121827] text-indigo-200"
+                  }`}
+                >
+                  {LOOK_BACKGROUND_META[draftSpec.backgroundMode].shortLabel}
+                </span>
+              </div>
+            </div>
+
+            {/* Completely Viewable & Inline-Editable Pre-Render Spec Card */}
+            <div className="flex-1 min-h-0 overflow-y-auto py-2.5 space-y-2 pr-0.5">
+              <div className="rounded-xl border border-[#1E273C] bg-[#0D121E] px-2.5 py-1.5">
+                <label className="block text-[9px] font-semibold uppercase tracking-wider text-slate-500">
+                  {isCreature ? "Scale / Life Stage" : "Age"}
+                </label>
+                <input
+                  type="text"
+                  value={draftSpec.ageRange}
+                  onChange={(e) => onUpdateLookSpec({ ageRange: e.target.value })}
+                  placeholder={isCreature ? "e.g. Mature alpha (~5ft)" : "e.g. Early 20s"}
+                  className="mt-0.5 w-full bg-transparent text-[11px] leading-snug text-slate-100 placeholder:text-slate-600 focus:outline-none"
+                />
+              </div>
+
+              <div className="rounded-xl border border-[#1E273C] bg-[#0D121E] px-2.5 py-1.5">
+                <label className="block text-[9px] font-semibold uppercase tracking-wider text-slate-500">
+                  {isCreature ? "Anatomy & Silhouette" : "Build & Posture"}
+                </label>
+                <textarea
+                  rows={2}
+                  value={draftSpec.buildAndHeight}
+                  onChange={(e) => onUpdateLookSpec({ buildAndHeight: e.target.value })}
+                  placeholder={
+                    isCreature
+                      ? "Quadrupedal, wings, armored carapace..."
+                      : "Athletic, lean, weathered posture..."
+                  }
+                  className="mt-0.5 w-full resize-none bg-transparent text-[11px] leading-snug text-slate-100 placeholder:text-slate-600 focus:outline-none"
+                />
+              </div>
+
+              <div className="rounded-xl border border-[#1E273C] bg-[#0D121E] px-2.5 py-1.5">
+                <label className="block text-[9px] font-semibold uppercase tracking-wider text-slate-500">
+                  {isCreature ? "Head, Eyes & Features" : "Face, Eyes & Expression"}
+                </label>
+                <textarea
+                  rows={2}
+                  value={draftSpec.faceAndFeatures}
+                  onChange={(e) => onUpdateLookSpec({ faceAndFeatures: e.target.value })}
+                  placeholder="Eyes, jaw, scars, expression..."
+                  className="mt-0.5 w-full resize-none bg-transparent text-[11px] leading-snug text-slate-100 placeholder:text-slate-600 focus:outline-none"
+                />
+              </div>
+
+              <div className="rounded-xl border border-[#1E273C] bg-[#0D121E] px-2.5 py-1.5">
+                <label className="block text-[9px] font-semibold uppercase tracking-wider text-slate-500">
+                  {isCreature ? "Hide, Fur, Scales or Carapace" : "Hair"}
+                </label>
+                <textarea
+                  rows={2}
+                  value={draftSpec.hair}
+                  onChange={(e) => onUpdateLookSpec({ hair: e.target.value })}
+                  placeholder={
+                    isCreature ? "Scales, bristles, feathers..." : "Hair color, cut, style..."
+                  }
+                  className="mt-0.5 w-full resize-none bg-transparent text-[11px] leading-snug text-slate-100 placeholder:text-slate-600 focus:outline-none"
+                />
+              </div>
+
+              <div className="rounded-xl border border-[#1E273C] bg-[#0D121E] px-2.5 py-1.5">
+                <label className="block text-[9px] font-semibold uppercase tracking-wider text-slate-500">
+                  {isCreature ? "Natural Armor / Harness" : "Wardrobe & Footwear"}
+                </label>
+                <textarea
+                  rows={2}
+                  value={draftSpec.clothingStyle}
+                  onChange={(e) => onUpdateLookSpec({ clothingStyle: e.target.value })}
+                  placeholder="Jacket, layers, trousers, boots..."
+                  className="mt-0.5 w-full resize-none bg-transparent text-[11px] leading-snug text-slate-100 placeholder:text-slate-600 focus:outline-none"
+                />
+              </div>
+
+              <div className="rounded-xl border border-[#1E273C] bg-[#0D121E] px-2.5 py-1.5">
+                <label className="block text-[9px] font-semibold uppercase tracking-wider text-slate-500">
+                  Details &amp; Props
+                </label>
+                <textarea
+                  rows={2}
+                  value={draftSpec.distinctiveDetails}
+                  onChange={(e) => onUpdateLookSpec({ distinctiveDetails: e.target.value })}
+                  placeholder="Goggles, compass, scars, accessories..."
+                  className="mt-0.5 w-full resize-none bg-transparent text-[11px] leading-snug text-slate-100 placeholder:text-slate-600 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Pinned Bottom Roll + Kick-Off Render Controls */}
             {isOnLookTab ? (
-              <div className="w-full max-w-[268px] space-y-2">
+              <div className="shrink-0 w-full space-y-1.5 pt-2.5 border-t border-[#1A2234]">
                 {/* Age Bracket Toggle: Child | Teen | Adult | Elder */}
                 <div
                   role="group"
@@ -473,7 +560,7 @@ export function CharacterStagePanel({
                     type="button"
                     disabled={stageRenderStatus.generating}
                     onClick={() => onRandomizeCharacter("female")}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-pink-400/40 bg-pink-500/15 px-2.5 py-2 text-[11px] font-semibold text-pink-100 hover:bg-pink-500/25 disabled:opacity-45 transition-colors"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-pink-400/40 bg-pink-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-pink-100 hover:bg-pink-500/25 disabled:opacity-45 transition-colors"
                   >
                     <User className="h-3.5 w-3.5 text-pink-300" />
                     Random Female
@@ -482,7 +569,7 @@ export function CharacterStagePanel({
                     type="button"
                     disabled={stageRenderStatus.generating}
                     onClick={() => onRandomizeCharacter("male")}
-                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/15 px-2.5 py-2 text-[11px] font-semibold text-sky-100 hover:bg-sky-500/25 disabled:opacity-45 transition-colors"
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/15 px-2.5 py-1.5 text-[11px] font-semibold text-sky-100 hover:bg-sky-500/25 disabled:opacity-45 transition-colors"
                   >
                     <User className="h-3.5 w-3.5 text-sky-300" />
                     Random Male
@@ -492,10 +579,12 @@ export function CharacterStagePanel({
                   type="button"
                   disabled={stageRenderStatus.generating}
                   onClick={() => onRandomizeCharacter("creature")}
-                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-2 text-[11px] font-semibold text-emerald-100 hover:bg-emerald-500/25 disabled:opacity-45 transition-colors"
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-1.5 text-[11px] font-semibold text-emerald-100 hover:bg-emerald-500/25 disabled:opacity-45 transition-colors"
                 >
                   <PawPrint className="h-3.5 w-3.5 text-emerald-300" />
-                  Random {worldShortLabel ? `${worldShortLabel} ` : ""}Creature
+                  Random{" "}
+                  {worldShortLabel && worldShortLabel !== "Custom" ? `${worldShortLabel} ` : ""}
+                  Creature
                 </button>
 
                 {/* Primary Initial Kick-Off Render Button directly on the Stage */}
@@ -503,7 +592,7 @@ export function CharacterStagePanel({
                   type="button"
                   disabled={stageRenderStatus.generating || stageRenderStatus.imageGenPaused}
                   onClick={onTriggerFirstRender}
-                  className="mt-1 inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-sky-600 px-4 py-2.5 text-xs font-semibold text-white hover:from-indigo-500 hover:to-sky-500 disabled:opacity-50 transition-all shadow-lg shadow-indigo-950/60"
+                  className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-indigo-600 to-sky-600 px-4 py-2 text-xs font-semibold text-white hover:from-indigo-500 hover:to-sky-500 disabled:opacity-50 transition-all shadow-lg shadow-indigo-950/60"
                 >
                   {stageRenderStatus.imageGenPaused ? (
                     <>
@@ -524,14 +613,16 @@ export function CharacterStagePanel({
                 </button>
               </div>
             ) : (
-              <button
-                type="button"
-                onClick={onJumpToLookStudio}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/35 bg-sky-500/15 px-3.5 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 transition-colors"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                Open Look Studio
-              </button>
+              <div className="shrink-0 pt-2.5 border-t border-[#1A2234]">
+                <button
+                  type="button"
+                  onClick={onJumpToLookStudio}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-sky-500/35 bg-sky-500/15 px-3.5 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 transition-colors"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Open Look Studio
+                </button>
+              </div>
             )}
           </div>
         )}
