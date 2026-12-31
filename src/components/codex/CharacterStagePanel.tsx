@@ -63,7 +63,7 @@ function normalizeSpec(raw?: Partial<CharacterLookSpec> | null): CharacterLookSp
     framing: raw?.framing ?? "full_body",
     cameraView: raw?.cameraView ?? "front",
     pose: raw?.pose ?? "natural",
-    backgroundMode: raw?.backgroundMode ?? "world_scene",
+    backgroundMode: raw?.backgroundMode ?? "no_background",
   };
 }
 

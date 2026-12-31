@@ -63,6 +63,19 @@ export function CharacterAvatar({
     .join("");
 
   if (resolvedSrc) {
+    const framing = activeLook?.specSnapshot?.framing ?? "full_body";
+    const pose = activeLook?.specSnapshot?.pose ?? "natural";
+    // Full-body renders have head/face in the upper 12-30% of the frame;
+    // top-align & gently zoom onto the head/shoulders so avatars show the face instead of the torso.
+    const cropClass =
+      framing === "bust_portrait"
+        ? "object-cover object-top"
+        : framing === "three_quarter"
+          ? "object-cover object-top scale-[1.2] origin-[50%_22%]"
+          : pose === "t_pose"
+            ? "object-cover object-top scale-[1.6] origin-[50%_18%]"
+            : "object-cover object-top scale-[1.45] origin-[50%_26%]";
+
     return (
       <span
         style={{ borderColor: `${character.color}99` }}
@@ -72,7 +85,7 @@ export function CharacterAvatar({
         <img
           src={resolvedSrc}
           alt={character.name || "Character portrait"}
-          className="h-full w-full object-cover"
+          className={`h-full w-full ${cropClass}`}
         />
       </span>
     );

@@ -51,7 +51,7 @@ const lookSpecSchema = z
     pose: z.enum(["natural", "t_pose", "a_pose", "action"]).default("natural"),
     backgroundMode: z
       .enum(["world_scene", "studio_neutral", "no_background"])
-      .default("world_scene"),
+      .default("no_background"),
     lightingMood: z.string().default(""),
     extraPrompt: z.string().default(""),
     worldConflictOverride: z.string().optional().default(""),

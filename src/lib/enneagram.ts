@@ -462,10 +462,11 @@ export const LOOK_BACKGROUND_META: Record<
   LookBackgroundMode,
   { label: string; shortLabel: string; promptCue: string }
 > = {
-  world_scene: {
-    label: "World Scene",
-    shortLabel: "World BG",
-    promptCue: "Atmospheric environment background grounded naturally in the story world",
+  no_background: {
+    label: "No Background (Dark Studio)",
+    shortLabel: "No BG",
+    promptCue:
+      "Isolated character on a completely flat, solid, uniform deep midnight navy-slate background (#0E131F) from edge to edge and corner to corner, with ZERO scenery, ZERO environment, ZERO floor props, ZERO corner lens flare, ZERO light leaks, ZERO spotlight vignette, and ZERO drop shadows on the backdrop",
   },
   studio_neutral: {
     label: "Studio Neutral",
@@ -473,11 +474,10 @@ export const LOOK_BACKGROUND_META: Record<
     promptCue:
       "Clean, uniform solid dark slate-grey (#262C3A) seamless concept-art studio backdrop with soft neutral lighting and no background clutter, scenery, or props",
   },
-  no_background: {
-    label: "No Background (Dark Studio)",
-    shortLabel: "No BG",
-    promptCue:
-      "Isolated character on a completely flat, solid, uniform deep midnight navy-slate background (#0E131F) from edge to edge and corner to corner, with ZERO scenery, ZERO environment, ZERO floor props, ZERO corner lens flare, ZERO light leaks, ZERO spotlight vignette, and ZERO drop shadows on the backdrop",
+  world_scene: {
+    label: "World Scene",
+    shortLabel: "World BG",
+    promptCue: "Atmospheric environment background grounded naturally in the story world",
   },
 };
 
@@ -493,7 +493,7 @@ export function createEmptyLookSpec(): CharacterLookSpec {
     framing: "full_body",
     cameraView: "front",
     pose: "natural",
-    backgroundMode: "world_scene",
+    backgroundMode: "no_background",
     lightingMood: "",
     extraPrompt: "",
     worldConflictOverride: "",
@@ -553,7 +553,8 @@ export function buildCharacterLookPrompt(params: {
   const viewMeta = LOOK_CAMERA_VIEW_META[spec.cameraView ?? "front"] ?? LOOK_CAMERA_VIEW_META.front;
   const poseMeta = LOOK_POSE_META[spec.pose ?? "natural"] ?? LOOK_POSE_META.natural;
   const bgMeta =
-    LOOK_BACKGROUND_META[spec.backgroundMode ?? "world_scene"] ?? LOOK_BACKGROUND_META.world_scene;
+    LOOK_BACKGROUND_META[spec.backgroundMode ?? "no_background"] ??
+    LOOK_BACKGROUND_META.no_background;
 
   const enneaDef = character.enneagram?.type ? ENNEAGRAM_TYPES[character.enneagram.type] : null;
   const roleLabel = CHARACTER_ROLE_LABELS[character.role] ?? character.role;

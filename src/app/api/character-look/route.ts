@@ -113,7 +113,7 @@ const lookRequestSchema = z.object({
     pose: z.enum(["natural", "t_pose", "a_pose", "action"]).default("natural"),
     backgroundMode: z
       .enum(["world_scene", "studio_neutral", "no_background"])
-      .default("world_scene"),
+      .default("no_background"),
     lightingMood: z.string().max(240).default(""),
     extraPrompt: z.string().max(1000).default(""),
     worldConflictOverride: z.string().max(600).optional().default(""),
