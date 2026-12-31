@@ -930,8 +930,13 @@ export function generateRandomLookSpec(
   gender: string,
   world?: StoryWorld | null,
   ageGroup: RandomAgeGroup = "adult",
+  forceDarkStudio = false,
 ): CharacterLookSpec {
   const preset = WORLD_PRESETS[world?.settingPreset ?? "custom"] ?? WORLD_PRESETS.custom;
+  const backgroundMode = forceDarkStudio
+    ? "no_background"
+    : (currentSpec.backgroundMode ?? "no_background");
+  const lightingMood = backgroundMode === "world_scene" ? pick(preset.curatedLighting) : "";
 
   if (isCreatureGender(gender)) {
     const creatures = getWorldCreatures(world);
@@ -939,13 +944,14 @@ export function generateRandomLookSpec(
     const adapted = adaptCreatureForAge(chosen, ageGroup);
     return {
       ...currentSpec,
+      backgroundMode,
       ageRange: adapted.ageRange,
       buildAndHeight: adapted.buildAndHeight,
       faceAndFeatures: chosen.faceAndFeatures,
       hair: chosen.hair,
       clothingStyle: chosen.clothingStyle,
       distinctiveDetails: adapted.distinctiveDetails,
-      lightingMood: pick(preset.curatedLighting),
+      lightingMood,
       extraPrompt: "",
       worldConflictOverride: "",
     };
@@ -968,13 +974,14 @@ export function generateRandomLookSpec(
 
   return {
     ...currentSpec,
+    backgroundMode,
     ageRange: pick(AGE_RANGES_BY_GROUP[ageGroup]),
     buildAndHeight: pick(BUILDS_BY_AGE_AND_GENDER[ageGroup][gKey]),
     faceAndFeatures: pick(FACES_BY_AGE_AND_GENDER[ageGroup][gKey]),
     hair: pick(HAIR_BY_AGE_AND_GENDER[ageGroup][gKey]),
     clothingStyle,
     distinctiveDetails: pick(preset.curatedProps),
-    lightingMood: pick(preset.curatedLighting),
+    lightingMood,
     extraPrompt: "",
     worldConflictOverride: "",
   };
@@ -987,6 +994,7 @@ export function generateRandomCharacterPatch(
   ageGroup: RandomAgeGroup = "adult",
 ): Partial<CharacterProfile> {
   const preset = WORLD_PRESETS[world?.settingPreset ?? "custom"] ?? WORLD_PRESETS.custom;
+  const forceDarkStudio = (current.lookVersions?.length ?? 0) === 0;
   const resolvedTarget: RandomRollTarget =
     target ??
     (isCreatureGender(current.gender)
@@ -1011,15 +1019,19 @@ export function generateRandomCharacterPatch(
     const creatures = getWorldCreatures(world);
     const chosen = pickDifferent(creatures, (c) => c.name === current.name);
     const adapted = adaptCreatureForAge(chosen, ageGroup);
+    const backgroundMode = forceDarkStudio
+      ? "no_background"
+      : (current.lookSpec.backgroundMode ?? "no_background");
     const lookSpec: CharacterLookSpec = {
       ...current.lookSpec,
+      backgroundMode,
       ageRange: adapted.ageRange,
       buildAndHeight: adapted.buildAndHeight,
       faceAndFeatures: chosen.faceAndFeatures,
       hair: chosen.hair,
       clothingStyle: chosen.clothingStyle,
       distinctiveDetails: adapted.distinctiveDetails,
-      lightingMood: pick(preset.curatedLighting),
+      lightingMood: backgroundMode === "world_scene" ? pick(preset.curatedLighting) : "",
       extraPrompt: "",
       worldConflictOverride: "",
     };
@@ -1045,7 +1057,13 @@ export function generateRandomCharacterPatch(
   const surname = pick(SURNAMES);
   const archetype = pick(ARCHETYPE_PRESETS);
   const role = ageGroup === "elder" && Math.random() < 0.45 ? "mentor" : pick(ROLES);
-  const lookSpec = generateRandomLookSpec(current.lookSpec, genderLabel, world, ageGroup);
+  const lookSpec = generateRandomLookSpec(
+    current.lookSpec,
+    genderLabel,
+    world,
+    ageGroup,
+    forceDarkStudio,
+  );
 
   return {
     name: `${firstName} ${surname}`,

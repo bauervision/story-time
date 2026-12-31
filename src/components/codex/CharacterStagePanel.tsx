@@ -417,7 +417,15 @@ export function CharacterStagePanel({
               <span className="rounded-md border border-[#242F47] bg-[#121827] px-2 py-0.5 text-[10px] text-slate-300">
                 {LOOK_POSE_META[draftSpec.pose].shortLabel}
               </span>
-              <span className="rounded-md border border-[#242F47] bg-[#121827] px-2 py-0.5 text-[10px] text-indigo-200">
+              <span
+                className={`rounded-md border px-2 py-0.5 text-[10px] font-semibold ${
+                  draftSpec.backgroundMode === "no_background"
+                    ? "border-emerald-400/40 bg-emerald-500/15 text-emerald-200"
+                    : draftSpec.backgroundMode === "world_scene"
+                      ? "border-amber-400/40 bg-amber-500/15 text-amber-200"
+                      : "border-[#242F47] bg-[#121827] text-indigo-200"
+                }`}
+              >
                 {LOOK_BACKGROUND_META[draftSpec.backgroundMode].shortLabel}
               </span>
             </div>
