@@ -1,19 +1,32 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
   Ban,
   BookOpen,
+  Check,
   Clock,
+  Cloud,
   Globe,
+  ImagePlus,
+  Loader2,
   MapPin,
+  Palette,
   Plus,
+  Save,
   ShieldAlert,
   Sparkles,
+  Upload,
+  Wand2,
   X,
 } from "lucide-react";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
+import type { ApiUsageEvent } from "@/lib/api-usage";
+import { recordClientUsageEvent } from "@/lib/api-usage-client";
+import { LOOK_ART_STYLE_META } from "@/lib/enneagram";
+import { compressStyleReferenceDataUrl } from "@/lib/image-store";
+import { MAX_ACCOUNT_STYLE_REFS } from "@/lib/storage";
 import {
   createEmptyWorld,
   WORLD_PRESETS,
@@ -21,6 +34,8 @@ import {
   WORLD_TECH_LABELS,
 } from "@/lib/world";
 import type {
+  AccountStyleReference,
+  LookArtStyle,
   StoryProject,
   StoryWorld,
   WorldLocation,
@@ -30,7 +45,12 @@ import type {
 
 interface WorldDesignerViewProps {
   story: StoryProject;
+  accountStyleRefs: AccountStyleReference[];
+  isSignedIn: boolean;
   onUpdateWorld: (patch: Partial<StoryWorld>) => void;
+  onSaveAccountStyleRef: (entry: AccountStyleReference) => void;
+  onDeleteAccountStyleRef: (refId: string) => void;
+  onApplyVisualStyleToAllCharacters?: (style: LookArtStyle) => void;
   onJumpToCodex: () => void;
   onOpenExampleStory?: () => void;
 }
@@ -46,17 +66,52 @@ const PLANET_SUGGESTIONS = [
 
 export function WorldDesignerView({
   story,
+  accountStyleRefs,
+  isSignedIn,
   onUpdateWorld,
+  onSaveAccountStyleRef,
+  onDeleteAccountStyleRef,
+  onApplyVisualStyleToAllCharacters,
   onJumpToCodex,
   onOpenExampleStory,
 }: WorldDesignerViewProps) {
   const world: StoryWorld = story.world ?? createEmptyWorld();
   const preset = WORLD_PRESETS[world.settingPreset] ?? WORLD_PRESETS.custom;
+  const activeStyle: LookArtStyle = world.visualStyle ?? preset.recommendedArtStyle;
+  const activeStyleMeta =
+    LOOK_ART_STYLE_META[activeStyle] ?? LOOK_ART_STYLE_META.cinematic_portrait;
 
+  const [stepOneTab, setStepOneTab] = useState<"archetype" | "style">("archetype");
+  const [appliedAllNotice, setAppliedAllNotice] = useState(false);
+  const [styleUploadError, setStyleUploadError] = useState<string | null>(null);
+  const [uploadingStyleRef, setUploadingStyleRef] = useState(false);
+  const [analyzingStyleRef, setAnalyzingStyleRef] = useState(false);
+  const [styleTraits, setStyleTraits] = useState<string[]>([]);
+  const [draftStyleName, setDraftStyleName] = useState(world.styleReferenceName ?? "");
+  const [draftStyleNotes, setDraftStyleNotes] = useState(world.styleReferenceNotes ?? "");
+  const [styleSavedNotice, setStyleSavedNotice] = useState(false);
+  const styleUploadInputRef = useRef<HTMLInputElement>(null);
   const [newForbidden, setNewForbidden] = useState("");
+
+  // Sync draft inputs whenever the active story or selected style reference changes
+  useEffect(() => {
+    setDraftStyleName(world.styleReferenceName ?? "");
+    setDraftStyleNotes(world.styleReferenceNotes ?? "");
+    setStyleTraits([]);
+    setStyleSavedNotice(false);
+  }, [story.id, world.styleReferenceId, world.styleReferenceName, world.styleReferenceNotes]);
+
+  const hasUnsavedStyleEdits =
+    Boolean(world.styleReferenceDataUrl) &&
+    (draftStyleName.trim() !== (world.styleReferenceName ?? "").trim() ||
+      draftStyleNotes.trim() !== (world.styleReferenceNotes ?? "").trim());
   const [locName, setLocName] = useState("");
   const [locVibe, setLocVibe] = useState("");
   const [locSignificance, setLocSignificance] = useState("");
+
+  const charactersWithDifferentStyle = story.characters.filter(
+    (c) => (c.lookSpec?.artStyle ?? "cinematic_portrait") !== activeStyle,
+  ).length;
 
   function handleSelectPreset(nextPresetId: WorldSettingPreset) {
     const nextPreset = WORLD_PRESETS[nextPresetId];
@@ -66,8 +121,12 @@ export function WorldDesignerView({
     const shouldReplace = (current: string, oldDefault: string) =>
       !current.trim() || current.trim() === oldDefault.trim();
 
+    const shouldReplaceStyle =
+      !world.visualStyle || world.visualStyle === prevPreset.recommendedArtStyle;
+
     onUpdateWorld({
       settingPreset: nextPresetId,
+      visualStyle: shouldReplaceStyle ? nextPreset.recommendedArtStyle : world.visualStyle,
       planetOrRealm: shouldReplace(world.planetOrRealm, prevPreset.defaultPlanet)
         ? nextPreset.defaultPlanet
         : world.planetOrRealm,
@@ -85,10 +144,192 @@ export function WorldDesignerView({
         ? nextPreset.defaultSociety
         : world.societyAndCulture,
     });
+
+    // Automatically flow to Tab 2 (Visual Style) so the user can pick or confirm their world's visual style
+    setStepOneTab("style");
+    setAppliedAllNotice(false);
+  }
+
+  function handleSelectVisualStyle(style: LookArtStyle) {
+    onUpdateWorld({ visualStyle: style });
+    setAppliedAllNotice(false);
+  }
+
+  async function runAiStyleAnalysis(imageDataUrl: string, fallbackName: string, refId: string) {
+    setAnalyzingStyleRef(true);
+    setStyleUploadError(null);
+    try {
+      const response = await fetch("/api/world-style-analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          imageDataUrl,
+          storyTitle: story.title,
+        }),
+      });
+      const rawText = await response.text();
+      let payload: {
+        analysis?: {
+          suggestedName: string;
+          styleDescription: string;
+          keyTraits: string[];
+        };
+        error?: string;
+        usageEvent?: ApiUsageEvent;
+      } = {};
+      try {
+        payload = rawText ? (JSON.parse(rawText) as typeof payload) : {};
+      } catch {
+        setStyleUploadError(
+          `Style analyzer returned HTTP ${response.status}. You can still type a style description manually and click Save Style.`,
+        );
+        return;
+      }
+
+      if (payload.usageEvent) {
+        recordClientUsageEvent(payload.usageEvent);
+      }
+
+      if (!response.ok || !payload.analysis) {
+        setStyleUploadError(
+          payload.error ??
+            "Could not auto-analyze style image. Write a style description manually and click Save Style.",
+        );
+        return;
+      }
+
+      const nextName = payload.analysis.suggestedName.trim() || fallbackName;
+      const nextNotes = payload.analysis.styleDescription.trim();
+      setStyleTraits(payload.analysis.keyTraits ?? []);
+      setDraftStyleName(nextName);
+      setDraftStyleNotes(nextNotes);
+
+      // Persist immediately to the active world & account library so it's ready right away
+      const existing = accountStyleRefs.find((r) => r.id === refId);
+      const updatedEntry: AccountStyleReference = {
+        id: refId,
+        name: nextName,
+        notes: nextNotes,
+        imageDataUrl,
+        createdAt: existing?.createdAt ?? new Date().toISOString(),
+      };
+      onSaveAccountStyleRef(updatedEntry);
+      onUpdateWorld({
+        styleReferenceId: refId,
+        styleReferenceName: nextName,
+        styleReferenceNotes: nextNotes,
+        styleReferenceDataUrl: imageDataUrl,
+      });
+      setStyleSavedNotice(true);
+    } catch {
+      setStyleUploadError(
+        "Could not reach /api/world-style-analyze. You can still describe the style manually and click Save Style.",
+      );
+    } finally {
+      setAnalyzingStyleRef(false);
+    }
+  }
+
+  async function handleUploadStyleReferenceFile(file: File) {
+    if (!file.type.startsWith("image/")) {
+      setStyleUploadError("Please select a PNG, JPEG, or WebP image.");
+      return;
+    }
+    setStyleUploadError(null);
+    setStyleSavedNotice(false);
+    setStyleTraits([]);
+    setUploadingStyleRef(true);
+    try {
+      const rawDataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error("Could not read image file."));
+        reader.readAsDataURL(file);
+      });
+      const compressed = await compressStyleReferenceDataUrl(rawDataUrl);
+      const cleanName =
+        file.name
+          .replace(/\.[^.]+$/, "")
+          .replace(/[-_]+/g, " ")
+          .trim()
+          .slice(0, 48) || "Custom Style Reference";
+      const entry: AccountStyleReference = {
+        id: `sref-${crypto.randomUUID().slice(0, 8)}`,
+        name: cleanName,
+        notes: "",
+        imageDataUrl: compressed,
+        createdAt: new Date().toISOString(),
+      };
+      onSaveAccountStyleRef(entry);
+      onUpdateWorld({
+        styleReferenceId: entry.id,
+        styleReferenceName: entry.name,
+        styleReferenceNotes: "",
+        styleReferenceDataUrl: entry.imageDataUrl,
+      });
+      setDraftStyleName(entry.name);
+      setDraftStyleNotes("");
+      setUploadingStyleRef(false);
+
+      // Automatically analyze the uploaded artwork with Gemini Vision to extract editable Style DNA
+      await runAiStyleAnalysis(compressed, cleanName, entry.id);
+    } catch {
+      setStyleUploadError("Could not process image file. Try a smaller PNG or JPEG.");
+      setUploadingStyleRef(false);
+    }
+  }
+
+  function handleApplySavedStyleRef(entry: AccountStyleReference) {
+    setStyleUploadError(null);
+    setStyleTraits([]);
+    setDraftStyleName(entry.name);
+    setDraftStyleNotes(entry.notes);
+    setStyleSavedNotice(true);
+    onUpdateWorld({
+      styleReferenceId: entry.id,
+      styleReferenceName: entry.name,
+      styleReferenceNotes: entry.notes,
+      styleReferenceDataUrl: entry.imageDataUrl,
+    });
+  }
+
+  function handleDetachWorldStyleRef() {
+    setStyleTraits([]);
+    setStyleSavedNotice(false);
+    onUpdateWorld({
+      styleReferenceId: null,
+      styleReferenceName: "",
+      styleReferenceNotes: "",
+      styleReferenceDataUrl: null,
+    });
+  }
+
+  function handleSaveCustomStyleChanges(event?: React.FormEvent) {
+    event?.preventDefault();
+    if (!world.styleReferenceDataUrl) return;
+    const nextName = draftStyleName.trim() || "Custom Style";
+    const nextNotes = draftStyleNotes.trim();
+    const refId = world.styleReferenceId || `sref-${crypto.randomUUID().slice(0, 8)}`;
+    const existing = accountStyleRefs.find((r) => r.id === refId);
+    onSaveAccountStyleRef({
+      id: refId,
+      name: nextName,
+      notes: nextNotes,
+      imageDataUrl: world.styleReferenceDataUrl,
+      createdAt: existing?.createdAt ?? new Date().toISOString(),
+    });
+    onUpdateWorld({
+      styleReferenceId: refId,
+      styleReferenceName: nextName,
+      styleReferenceNotes: nextNotes,
+      styleReferenceDataUrl: world.styleReferenceDataUrl,
+    });
+    setStyleSavedNotice(true);
   }
 
   function handleApplyPresetDefaults() {
     onUpdateWorld({
+      visualStyle: preset.recommendedArtStyle,
       planetOrRealm: preset.defaultPlanet || world.planetOrRealm,
       timePeriod: preset.defaultEra || world.timePeriod,
       techLevel: preset.defaultTech || world.techLevel,
@@ -158,6 +399,23 @@ export function WorldDesignerView({
               >
                 {preset.label}
               </span>
+              <span
+                style={{
+                  borderColor: `${activeStyleMeta.accent}55`,
+                  backgroundColor: `${activeStyleMeta.accent}18`,
+                  color: activeStyleMeta.accent,
+                }}
+                className="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold"
+              >
+                <Palette className="h-3 w-3" />
+                {activeStyleMeta.shortLabel}
+              </span>
+              {world.styleReferenceDataUrl && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-indigo-400/45 bg-indigo-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-200">
+                  <ImagePlus className="h-3 w-3 text-indigo-300" />
+                  Ref: {world.styleReferenceName || "Custom Style"}
+                </span>
+              )}
             </div>
             <p className="text-xs text-slate-400 leading-relaxed max-w-2xl">
               Define where and when your story lives. Your world automatically curates matching
@@ -191,66 +449,458 @@ export function WorldDesignerView({
           </div>
         </div>
 
-        {/* Step 1: Setting Archetype Picker */}
+        {/* Step 1: Tabbed Setting Archetype -> Visual Style Picker */}
         <section className="rounded-2xl border border-[#222B3F] bg-[#101522] p-4 sm:p-5 space-y-3.5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-emerald-500/20 font-mono text-[11px] font-bold text-emerald-300">
-                1
-              </span>
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-emerald-300">
-                World Setting Archetype
-              </h3>
-            </div>
-            {world.settingPreset !== "custom" && (
+          <div className="flex flex-wrap items-center justify-between gap-2.5">
+            <div
+              role="tablist"
+              aria-label="World archetype and visual style"
+              className="inline-flex items-center gap-1 rounded-xl border border-[#1E2638] bg-[#0B0F18] p-1"
+            >
               <button
                 type="button"
-                onClick={handleApplyPresetDefaults}
-                className="inline-flex items-center gap-1 rounded-lg border border-[#263149] bg-[#131926] px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:border-emerald-400/50 hover:text-emerald-200 transition-colors"
+                role="tab"
+                aria-selected={stepOneTab === "archetype"}
+                onClick={() => setStepOneTab("archetype")}
+                className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  stepOneTab === "archetype"
+                    ? "border border-emerald-400/45 bg-emerald-500/20 text-emerald-100"
+                    : "border border-transparent text-slate-400 hover:text-slate-200"
+                }`}
               >
-                <Sparkles className="h-3 w-3 text-emerald-400" />
-                Reset Fields to {preset.shortLabel} Defaults
+                <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-emerald-500/25 font-mono text-[10px] font-bold text-emerald-300">
+                  1
+                </span>
+                Setting Archetype
+                <span className="hidden sm:inline rounded bg-[#090D16] px-1.5 py-0.5 text-[10px] font-medium text-slate-300">
+                  {preset.shortLabel}
+                </span>
               </button>
-            )}
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={stepOneTab === "style"}
+                onClick={() => setStepOneTab("style")}
+                className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  stepOneTab === "style"
+                    ? "border border-sky-400/45 bg-sky-500/20 text-sky-100"
+                    : "border border-transparent text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <Palette className="h-3.5 w-3.5 text-sky-300" />
+                Visual Style
+                <span className="hidden sm:inline rounded bg-[#090D16] px-1.5 py-0.5 text-[10px] font-medium text-sky-200">
+                  {activeStyleMeta.shortLabel}
+                </span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {stepOneTab === "style" &&
+                onApplyVisualStyleToAllCharacters &&
+                charactersWithDifferentStyle > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onApplyVisualStyleToAllCharacters(activeStyle);
+                      setAppliedAllNotice(true);
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-sky-400/45 bg-sky-500/15 px-2.5 py-1 text-[11px] font-semibold text-sky-200 hover:bg-sky-500/25 transition-colors"
+                  >
+                    <Palette className="h-3 w-3" />
+                    Apply {activeStyleMeta.shortLabel} to {charactersWithDifferentStyle} Existing{" "}
+                    {charactersWithDifferentStyle === 1 ? "Character" : "Characters"}
+                  </button>
+                )}
+              {appliedAllNotice && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-300">
+                  <Check className="h-3.5 w-3.5" />
+                  Synced to cast
+                </span>
+              )}
+              {stepOneTab === "archetype" && world.settingPreset !== "custom" && (
+                <button
+                  type="button"
+                  onClick={handleApplyPresetDefaults}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#263149] bg-[#131926] px-2.5 py-1 text-[11px] font-medium text-slate-300 hover:border-emerald-400/50 hover:text-emerald-200 transition-colors"
+                >
+                  <Sparkles className="h-3 w-3 text-emerald-400" />
+                  Reset Fields to {preset.shortLabel} Defaults
+                </button>
+              )}
+            </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
-            {WORLD_PRESET_ORDER.map((presetId) => {
-              const def = WORLD_PRESETS[presetId];
-              const active = world.settingPreset === presetId;
-              return (
+          {stepOneTab === "archetype" ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
+              {WORLD_PRESET_ORDER.map((presetId) => {
+                const def = WORLD_PRESETS[presetId];
+                const active = world.settingPreset === presetId;
+                return (
+                  <button
+                    key={presetId}
+                    type="button"
+                    onClick={() => handleSelectPreset(presetId)}
+                    style={
+                      active
+                        ? {
+                            borderColor: `${def.accent}95`,
+                            backgroundColor: `${def.accent}1A`,
+                          }
+                        : undefined
+                    }
+                    className={`rounded-xl border p-3 text-left transition-all ${
+                      active
+                        ? "text-white shadow-lg"
+                        : "border-[#1F283D] bg-[#0B0F18] text-slate-300 hover:border-[#32405E] hover:bg-[#121826]"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1.5">
+                      <span className="text-xs font-semibold leading-tight">{def.label}</span>
+                      <span
+                        className="h-2 w-2 rounded-full shrink-0"
+                        style={{ backgroundColor: def.accent }}
+                      />
+                    </div>
+                    <p className="mt-1 text-[10px] leading-snug text-slate-400 line-clamp-2">
+                      {def.tagline}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+                <span>
+                  {world.styleReferenceDataUrl ? (
+                    <>
+                      <strong className="text-indigo-200">
+                        Custom Style Reference (&ldquo;{world.styleReferenceName || "Custom"}
+                        &rdquo;)
+                      </strong>{" "}
+                      is active and overrides the preset styles below for all fresh renders.
+                    </>
+                  ) : (
+                    <>
+                      Choose a preset style for{" "}
+                      <strong className="text-slate-100">{preset.label}</strong>, or upload your own
+                      reference artwork below.
+                    </>
+                  )}
+                </span>
                 <button
-                  key={presetId}
                   type="button"
-                  onClick={() => handleSelectPreset(presetId)}
-                  style={
-                    active
-                      ? {
-                          borderColor: `${def.accent}95`,
-                          backgroundColor: `${def.accent}1A`,
-                        }
-                      : undefined
-                  }
-                  className={`rounded-xl border p-3 text-left transition-all ${
-                    active
-                      ? "text-white shadow-lg"
-                      : "border-[#1F283D] bg-[#0B0F18] text-slate-300 hover:border-[#32405E] hover:bg-[#121826]"
-                  }`}
+                  onClick={() => setStepOneTab("archetype")}
+                  className="text-[11px] font-medium text-emerald-300 hover:text-emerald-200 transition-colors"
                 >
-                  <div className="flex items-center justify-between gap-1.5">
-                    <span className="text-xs font-semibold leading-tight">{def.label}</span>
-                    <span
-                      className="h-2 w-2 rounded-full shrink-0"
-                      style={{ backgroundColor: def.accent }}
-                    />
-                  </div>
-                  <p className="mt-1 text-[10px] leading-snug text-slate-400 line-clamp-2">
-                    {def.tagline}
-                  </p>
+                  &lt;- Change Setting Archetype
                 </button>
-              );
-            })}
-          </div>
+              </div>
+
+              <div
+                className={`grid grid-cols-2 sm:grid-cols-4 gap-2 transition-opacity ${
+                  world.styleReferenceDataUrl ? "opacity-60 hover:opacity-100" : ""
+                }`}
+              >
+                {(Object.keys(LOOK_ART_STYLE_META) as LookArtStyle[]).map((styleId) => {
+                  const meta = LOOK_ART_STYLE_META[styleId];
+                  const active = activeStyle === styleId;
+                  const isRecommended = preset.recommendedArtStyle === styleId;
+                  return (
+                    <button
+                      key={styleId}
+                      type="button"
+                      onClick={() => handleSelectVisualStyle(styleId)}
+                      style={
+                        active
+                          ? {
+                              borderColor: `${meta.accent}95`,
+                              backgroundColor: `${meta.accent}1A`,
+                            }
+                          : undefined
+                      }
+                      className={`rounded-xl border p-3 text-left transition-all ${
+                        active
+                          ? "text-white shadow-lg"
+                          : "border-[#1F283D] bg-[#0B0F18] text-slate-300 hover:border-[#32405E] hover:bg-[#121826]"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="text-xs font-semibold leading-tight">{meta.label}</span>
+                        <span
+                          className="h-2 w-2 rounded-full shrink-0"
+                          style={{ backgroundColor: meta.accent }}
+                        />
+                      </div>
+                      <p className="mt-1 text-[10px] leading-snug text-slate-400 line-clamp-2">
+                        {meta.tagline}
+                      </p>
+                      {isRecommended && (
+                        <span className="mt-2 inline-block rounded bg-emerald-500/15 border border-emerald-400/35 px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wider text-emerald-300">
+                          Fits {preset.shortLabel}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Custom Style Reference Image Uploader + Per-Account Library */}
+              <div className="rounded-xl border border-[#222C42] bg-[#0B0F18] p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-100">
+                        <ImagePlus className="h-3.5 w-3.5 text-indigo-400" />
+                        Custom Style Reference Image
+                      </span>
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[#263149] bg-[#121827] px-2 py-0.5 text-[10px] text-slate-400">
+                        <Cloud className="h-2.5 w-2.5 text-sky-400" />
+                        {isSignedIn
+                          ? "Synced to your Google account"
+                          : "Saved to account library (syncs on Google Sign-In)"}
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      Upload any artwork or film still — Gemini matches its rendering medium,
+                      brushwork, shading, and color palette for characters in this world (without
+                      copying the person in the image).
+                    </p>
+                  </div>
+
+                  <div>
+                    <input
+                      ref={styleUploadInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        if (file) void handleUploadStyleReferenceFile(file);
+                      }}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={uploadingStyleRef}
+                      onClick={() => styleUploadInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-400/45 bg-indigo-500/20 px-3 py-1.5 text-xs font-semibold text-indigo-100 hover:bg-indigo-500/30 disabled:opacity-50 transition-colors"
+                    >
+                      <Upload className="h-3.5 w-3.5 text-indigo-300" />
+                      {uploadingStyleRef ? "Compressing..." : "Upload Style Image"}
+                    </button>
+                  </div>
+                </div>
+
+                {styleUploadError && (
+                  <p className="rounded-lg border border-rose-500/35 bg-rose-950/35 px-3 py-1.5 text-xs text-rose-200">
+                    {styleUploadError}
+                  </p>
+                )}
+
+                {/* Active World Style Reference Card with AI Style DNA Analysis + Explicit Save */}
+                {world.styleReferenceDataUrl && (
+                  <form
+                    onSubmit={handleSaveCustomStyleChanges}
+                    className="flex flex-col sm:flex-row items-start gap-3.5 rounded-xl border border-indigo-400/40 bg-indigo-500/10 p-3.5"
+                  >
+                    <div className="shrink-0 space-y-1.5">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={world.styleReferenceDataUrl}
+                        alt={world.styleReferenceName || "World style reference"}
+                        className="h-28 w-28 rounded-xl border border-indigo-400/45 object-cover bg-[#070A11]"
+                      />
+                      <button
+                        type="button"
+                        disabled={analyzingStyleRef}
+                        onClick={() =>
+                          void runAiStyleAnalysis(
+                            world.styleReferenceDataUrl!,
+                            draftStyleName || world.styleReferenceName || "Custom Style",
+                            world.styleReferenceId || `sref-${crypto.randomUUID().slice(0, 8)}`,
+                          )
+                        }
+                        className="inline-flex w-full items-center justify-center gap-1 rounded-lg border border-sky-400/45 bg-sky-500/15 px-2 py-1 text-[10px] font-semibold text-sky-200 hover:bg-sky-500/25 disabled:opacity-50 transition-colors"
+                      >
+                        {analyzingStyleRef ? (
+                          <>
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                            Analyzing...
+                          </>
+                        ) : (
+                          <>
+                            <Wand2 className="h-3 w-3" />
+                            {draftStyleNotes.trim() ? "Re-Analyze AI" : "Analyze Style"}
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    <div className="flex-1 min-w-0 w-full space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <input
+                          type="text"
+                          aria-label="Custom style name"
+                          value={draftStyleName}
+                          onChange={(e) => {
+                            setDraftStyleName(e.target.value);
+                            setStyleSavedNotice(false);
+                          }}
+                          placeholder="Style name (e.g. East-Asian Gouache & Ink)..."
+                          className="flex-1 min-w-[160px] rounded-lg border border-[#28344E] bg-[#0D121F] px-2.5 py-1.5 text-xs font-semibold text-slate-100 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleDetachWorldStyleRef}
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#2A354E] bg-[#131928] px-2.5 py-1.5 text-[11px] font-medium text-slate-300 hover:border-rose-400/50 hover:text-rose-200 transition-colors"
+                        >
+                          <X className="h-3 w-3" />
+                          Clear From World
+                        </button>
+                      </div>
+
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <label className="text-[10px] font-semibold uppercase tracking-wider text-indigo-200/90">
+                            AI Visual Style Breakdown (Editable — Sent to Character Renderer)
+                          </label>
+                          {analyzingStyleRef && (
+                            <span className="inline-flex items-center gap-1 text-[10px] text-sky-300">
+                              <Loader2 className="h-3 w-3 animate-spin" />
+                              Reading brushwork, palette &amp; medium...
+                            </span>
+                          )}
+                        </div>
+                        <textarea
+                          rows={3}
+                          value={draftStyleNotes}
+                          onChange={(e) => {
+                            setDraftStyleNotes(e.target.value);
+                            setStyleSavedNotice(false);
+                          }}
+                          placeholder={
+                            analyzingStyleRef
+                              ? "Gemini is analyzing the artistic style of your reference image..."
+                              : "Click 'Analyze Style' to let Gemini describe the brushwork, linework, shading, and palette—or write/tweak your own style rules here."
+                          }
+                          className="w-full resize-none rounded-lg border border-[#28344E] bg-[#0D121F] px-2.5 py-2 text-xs leading-relaxed text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+                        />
+                      </div>
+
+                      {styleTraits.length > 0 && (
+                        <div className="flex flex-wrap gap-1">
+                          {styleTraits.map((trait) => (
+                            <span
+                              key={trait}
+                              className="rounded-md border border-indigo-400/30 bg-[#0D121F] px-2 py-0.5 text-[10px] text-indigo-200"
+                            >
+                              {trait}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                        <span className="text-[11px]">
+                          {hasUnsavedStyleEdits ? (
+                            <span className="text-amber-300 font-medium">
+                              Unsaved style tweaks — click Save Style to apply to renders
+                            </span>
+                          ) : styleSavedNotice ? (
+                            <span className="inline-flex items-center gap-1 text-emerald-300 font-medium">
+                              <Check className="h-3.5 w-3.5" />
+                              Saved &amp; active on this world
+                            </span>
+                          ) : !draftStyleNotes.trim() ? (
+                            <span className="text-amber-200/85">
+                              Tip: Click <strong>Analyze Style</strong> so Gemini locks onto the
+                              exact brushwork &amp; medium.
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-1 text-emerald-300/90">
+                              <Check className="h-3.5 w-3.5" />
+                              Active style DNA — overrides presets on fresh renders
+                            </span>
+                          )}
+                        </span>
+
+                        <button
+                          type="submit"
+                          disabled={analyzingStyleRef}
+                          className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors ${
+                            hasUnsavedStyleEdits
+                              ? "bg-indigo-600 text-white hover:bg-indigo-500 shadow-md shadow-indigo-950/50"
+                              : "border border-emerald-400/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
+                          }`}
+                        >
+                          <Save className="h-3.5 w-3.5" />
+                          {hasUnsavedStyleEdits ? "Save Style" : "Saved"}
+                        </button>
+                      </div>
+                    </div>
+                  </form>
+                )}
+
+                {/* Per-Account Saved Style Reference Library */}
+                {accountStyleRefs.length > 0 && (
+                  <div className="space-y-1.5 pt-1 border-t border-[#1A2234]">
+                    <div className="flex items-center justify-between text-[10px] text-slate-400">
+                      <span className="font-semibold uppercase tracking-wider">
+                        Your Account Style Library ({accountStyleRefs.length}/
+                        {MAX_ACCOUNT_STYLE_REFS})
+                      </span>
+                      <span>Click any saved style to apply to this world</span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {accountStyleRefs.map((ref) => {
+                        const active = world.styleReferenceId === ref.id;
+                        return (
+                          <div
+                            key={ref.id}
+                            className={`flex items-center gap-2 rounded-xl border p-1.5 pr-2 transition-colors ${
+                              active
+                                ? "border-indigo-400/60 bg-indigo-500/20"
+                                : "border-[#222B3F] bg-[#101522] hover:border-[#344363]"
+                            }`}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => handleApplySavedStyleRef(ref)}
+                              className="flex items-center gap-2 text-left min-w-0"
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={ref.imageDataUrl}
+                                alt={ref.name}
+                                className="h-9 w-9 rounded-lg object-cover border border-[#2A354E] bg-[#070A11] shrink-0"
+                              />
+                              <div className="min-w-0 max-w-[120px]">
+                                <div className="truncate text-[11px] font-semibold text-slate-100">
+                                  {ref.name}
+                                </div>
+                                <div className="truncate text-[9px] text-slate-400">
+                                  {active ? "Active on world" : ref.notes || "Saved style"}
+                                </div>
+                              </div>
+                            </button>
+                            <InlineConfirm
+                              compact
+                              title={`Delete "${ref.name}" from account library`}
+                              confirmLabel="Delete"
+                              onConfirm={() => onDeleteAccountStyleRef(ref.id)}
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </section>
 
         {/* Step 2: Where & When + Tech/Magic Level */}

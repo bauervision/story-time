@@ -14,6 +14,7 @@ export function createStarterStory(): StoryProject {
     isExample: true,
     world: {
       settingPreset: "steampunk_victorian",
+      visualStyle: "illustrated_novel",
       name: "The Harbor Guild & Erased Coastline of Oakhaven",
       planetOrRealm: "Alternate 19th-Century Earth",
       timePeriod: "1906 — Eight years after the Oakhaven flood",

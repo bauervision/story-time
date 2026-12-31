@@ -2,9 +2,19 @@ import { z } from "zod";
 import { createEmptyEnneagram, createEmptyLookSpec } from "@/lib/enneagram";
 import { createBlankStory, createInitialWorkspace, EXAMPLE_STORY_ID } from "@/lib/starter-story";
 import { createEmptyWorld } from "@/lib/world";
-import type { StoryProject, StoryWorkspaceData } from "@/types/story";
+import type { AccountStyleReference, StoryProject, StoryWorkspaceData } from "@/types/story";
 
 const STORAGE_KEY = "story-time:workspace:v1";
+const STYLE_REFS_STORAGE_KEY = "story-time:account-style-refs:v1";
+export const MAX_ACCOUNT_STYLE_REFS = 8;
+
+export const accountStyleReferenceSchema = z.object({
+  id: z.string(),
+  name: z.string().default("Custom Style"),
+  notes: z.string().default(""),
+  imageDataUrl: z.string(),
+  createdAt: z.string(),
+});
 
 const enneagramNumberSchema = z.union([
   z.literal(1),
@@ -27,6 +37,17 @@ const enneagramSchema = z
   })
   .default(createEmptyEnneagram);
 
+const lookArtStyleSchema = z.enum([
+  "cinematic_portrait",
+  "toon_animated",
+  "stylized_3d",
+  "painterly_concept",
+  "illustrated_novel",
+  "noir_charcoal",
+  "comic_graphic",
+  "editorial_illustration",
+]);
+
 const lookSpecSchema = z
   .object({
     ageRange: z.string().default(""),
@@ -35,15 +56,7 @@ const lookSpecSchema = z
     hair: z.string().default(""),
     clothingStyle: z.string().default(""),
     distinctiveDetails: z.string().default(""),
-    artStyle: z
-      .enum([
-        "cinematic_portrait",
-        "painterly_concept",
-        "illustrated_novel",
-        "noir_charcoal",
-        "editorial_illustration",
-      ])
-      .default("cinematic_portrait"),
+    artStyle: lookArtStyleSchema.default("cinematic_portrait"),
     framing: z.enum(["full_body", "three_quarter", "bust_portrait"]).default("full_body"),
     cameraView: z
       .enum(["front", "three_quarter_turn", "side_left", "side_right", "back"])
@@ -221,6 +234,11 @@ const worldSchema = z
         "gothic_horror",
       ])
       .default("custom"),
+    visualStyle: lookArtStyleSchema.default("cinematic_portrait"),
+    styleReferenceId: z.string().nullable().optional().default(null),
+    styleReferenceName: z.string().optional().default(""),
+    styleReferenceNotes: z.string().optional().default(""),
+    styleReferenceDataUrl: z.string().nullable().optional().default(null),
     name: z.string().default(""),
     planetOrRealm: z.string().default(""),
     timePeriod: z.string().default(""),
@@ -365,5 +383,44 @@ export function parseImportedWorkspace(
     };
   } catch {
     return { ok: false, error: "Could not parse JSON file." };
+  }
+}
+
+export function dedupeStyleReferences(refs: AccountStyleReference[]): AccountStyleReference[] {
+  const seen = new Map<string, AccountStyleReference>();
+  for (const ref of refs) {
+    const validated = accountStyleReferenceSchema.safeParse(ref);
+    if (!validated.success) continue;
+    if (!seen.has(validated.data.id)) {
+      seen.set(validated.data.id, validated.data);
+    }
+  }
+  return Array.from(seen.values())
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, MAX_ACCOUNT_STYLE_REFS);
+}
+
+export function loadStyleReferenceLibrary(): AccountStyleReference[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = window.localStorage.getItem(STYLE_REFS_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return dedupeStyleReferences(parsed as AccountStyleReference[]);
+  } catch {
+    return [];
+  }
+}
+
+export function saveStyleReferenceLibrary(refs: AccountStyleReference[]): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(
+      STYLE_REFS_STORAGE_KEY,
+      JSON.stringify(dedupeStyleReferences(refs)),
+    );
+  } catch {
+    // Ignore localStorage quota errors.
   }
 }

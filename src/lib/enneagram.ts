@@ -329,37 +329,71 @@ export const ENNEAGRAM_INSTINCT_META: Record<
 
 export const LOOK_ART_STYLE_META: Record<
   LookArtStyle,
-  { label: string; shortLabel: string; promptCue: string }
+  { label: string; shortLabel: string; tagline: string; accent: string; promptCue: string }
 > = {
   cinematic_portrait: {
-    label: "Cinematic Portrait",
-    shortLabel: "Cinematic",
+    label: "Realistic / Cinematic",
+    shortLabel: "Realistic",
+    tagline: "Photorealistic film still, natural skin texture, grounded lens depth",
+    accent: "#38BDF8",
     promptCue:
-      "cinematic film still portrait, 85mm lens, shallow depth of field, natural skin texture, moody theatrical lighting",
+      "cinematic live-action film still, photorealistic lighting, fine natural skin and fabric textures, grounded camera realism",
+  },
+  toon_animated: {
+    label: "Toon / Cel-Shaded",
+    shortLabel: "Toon",
+    tagline: "Crisp 2D animated feature style, expressive silhouettes, bold cel shading",
+    accent: "#F472B6",
+    promptCue:
+      "high-end 2D animated feature film character design, crisp clean ink linework, vibrant cel-shaded lighting, expressive readable proportions and stylized shapes",
+  },
+  stylized_3d: {
+    label: "Stylized 3D Animated",
+    shortLabel: "3D Animated",
+    tagline: "Sculpted 3D feature look with hand-painted textures and rich lighting",
+    accent: "#A78BFA",
+    promptCue:
+      "high-end stylized 3D animated feature film character render (sculpted expressive proportions, hand-painted tactile textures, cinematic rim light, subsurface skin shading)",
   },
   painterly_concept: {
     label: "Painterly Concept Art",
-    shortLabel: "Concept Art",
+    shortLabel: "Painterly",
+    tagline: "Rich brushwork, dramatic atmospheric studio lighting, AAA concept sheet",
+    accent: "#FBBF24",
     promptCue:
       "richly textured painterly character concept art, expressive brushwork, atmospheric rim lighting, museum-grade illustration",
   },
+  noir_charcoal: {
+    label: "Noir / Chiaroscuro Ink",
+    shortLabel: "Noir",
+    tagline: "High-contrast shadow play, charcoal & ink grit, moody stark highlights",
+    accent: "#94A3B8",
+    promptCue:
+      "dramatic chiaroscuro noir charcoal and ink concept art, deep high-contrast shadow play, gritty rain-slick texture and stark rim highlights",
+  },
+  comic_graphic: {
+    label: "Graphic Novel / Comic",
+    shortLabel: "Comic",
+    tagline: "Bold inked contours, dynamic cross-hatching, punchy graphic color",
+    accent: "#FB7185",
+    promptCue:
+      "prestige graphic novel and comic book character art, bold hand-inked outlines, crisp cross-hatched shadows, rich cohesive flat and cel color palette",
+  },
   illustrated_novel: {
     label: "Illustrated Novel",
-    shortLabel: "Book Plate",
+    shortLabel: "Illustrated",
+    tagline: "Classic literary book illustration with refined ink and gouache washes",
+    accent: "#34D399",
     promptCue:
-      "classic literary book illustration portrait, refined ink linework with layered gouache washes, timeless editorial finish",
-  },
-  noir_charcoal: {
-    label: "Noir Charcoal & Ink",
-    shortLabel: "Noir Ink",
-    promptCue:
-      "dramatic chiaroscuro charcoal and ink portrait, high-contrast shadow play, subtle metallic highlight accents",
+      "classic literary book illustration, refined ink linework with layered gouache washes, timeless painterly editorial finish",
   },
   editorial_illustration: {
     label: "Stylized Editorial",
-    shortLabel: "Stylized",
+    shortLabel: "Editorial",
+    tagline: "Sharp contemporary graphic silhouette with bold color story",
+    accent: "#2DD4BF",
     promptCue:
-      "sharp contemporary stylized character portrait, bold graphic lighting, expressive silhouette and cohesive color story",
+      "sharp contemporary stylized editorial character art, bold graphic lighting, expressive silhouette and cohesive modern color story",
   },
 };
 
@@ -543,6 +577,7 @@ export function buildCharacterLookPrompt(params: {
   remixRefs: LookRemixReference[];
   editInstruction?: string;
   baseVersionLabel?: string;
+  customStyleReference?: { name?: string; notes?: string } | null;
 }): string {
   const {
     character,
@@ -553,6 +588,7 @@ export function buildCharacterLookPrompt(params: {
     remixRefs,
     editInstruction,
     baseVersionLabel,
+    customStyleReference,
   } = params;
   const styleMeta = LOOK_ART_STYLE_META[spec.artStyle] ?? LOOK_ART_STYLE_META.cinematic_portrait;
   const framingMeta = LOOK_FRAMING_META[spec.framing ?? "full_body"] ?? LOOK_FRAMING_META.full_body;
@@ -592,6 +628,15 @@ export function buildCharacterLookPrompt(params: {
       ? "Full-body creature design shot showing the ENTIRE creature from head/horns/wings to paws/claws/feet and tail tip with comfortable breathing room above and below — never crop the head, tail, wings, or feet"
       : framingMeta.promptCue;
 
+  const hasCustomStyleRef = Boolean(customStyleReference);
+  const customStyleNotes = customStyleReference?.notes?.trim() || "";
+  const visualStyleLine = hasCustomStyleRef
+    ? `PRIMARY VISUAL STYLE (STRICTLY REPLICATE ATTACHED WORLD STYLE REFERENCE${customStyleReference?.name ? ` "${customStyleReference.name}"` : ""}):\n${
+        customStyleNotes ||
+        "Faithfully reproduce the exact artistic medium, linework/brushwork, facial and eye stylization, shading technique, color palette harmony, and surface texture shown in the attached World Style Reference image."
+      }\nCRITICAL STYLE-TRANSFER RULE: Every brushstroke, line weight, eye/face proportion, skin shading style, fabric rendering, and color harmony MUST look as though painted/illustrated by the EXACT same artist and in the EXACT same medium as the World Style Reference image — do NOT default to generic modern digital concept art or photorealistic 3D. Copy ONLY the artistic style (never copy the person, outfit, or background scenery from the reference).${isModelingSheet ? " Keep proportions anatomically consistent, evenly lit, and clean for 3D modeling reference." : ""}`
+    : `Visual Style: ${styleMeta.promptCue}.${isModelingSheet ? " Keep proportions anatomically consistent, evenly lit, and clean for 3D modeling reference." : ""}`;
+
   const lines: string[] = [
     isCreature
       ? `Create a single-creature concept art sheet image for fiction writing & creature design (STRICTLY ONE single non-human creature/entity, no human handlers, no text labels, no watermarks, no split panels, no grid lines, no frames).`
@@ -599,16 +644,20 @@ export function buildCharacterLookPrompt(params: {
     `Framing & Camera: ${framingPrompt}. ${viewMeta.promptCue}.`,
     `Pose: ${posePrompt}.`,
     `Background: ${bgMeta.promptCue}.`,
-    `Visual Style: ${styleMeta.promptCue}.${isModelingSheet ? " Keep proportions anatomically consistent, evenly lit, and clean for 3D modeling reference." : ""}`,
+    visualStyleLine,
   ];
 
   if (baseVersionLabel && editInstruction?.trim()) {
     lines.push(
-      `DIRECT ITERATIVE UPDATE FROM ATTACHED BASE IMAGE [${baseVersionLabel}]:\nKeep the same character identity, facial structure, age, hair color, body proportions, and untouched details from [${baseVersionLabel}], and apply these exact requested updates:\n- ${editInstruction.trim()}\nCRITICAL QUALITY RULE: Re-render from scratch at maximum crisp high-definition photographic fidelity (sharp individual hair strands, clear eyes, natural skin texture, crisp fabric weave, rich balanced contrast). Do NOT copy any softness, haze, washed-out contrast, compression blur, or corner light flares from the reference image.`,
+      `DIRECT ITERATIVE UPDATE FROM ATTACHED BASE IMAGE [${baseVersionLabel}]:\nKeep the same character identity, facial structure, age, hair color, body proportions, artistic rendering style, and untouched details from [${baseVersionLabel}], and apply these exact requested updates:\n- ${editInstruction.trim()}\nCRITICAL QUALITY RULE: Re-render from scratch at maximum crisp high-definition clarity while preserving the exact artistic medium and texture of [${baseVersionLabel}]. Do NOT copy any softness, haze, washed-out contrast, compression blur, or corner light flares from the reference image.`,
     );
   } else if (baseVersionLabel) {
     lines.push(
-      `STRICT CHARACTER TURNAROUND CONSISTENCY FROM ATTACHED BASE IMAGE [${baseVersionLabel}]:\nRender the exact same character (identical face, hair, body build, proportions, height, and clothing/gear) shown in [${baseVersionLabel}], rotated/posed strictly to match the Framing, Camera View, Pose, and Background specified above.\nCRITICAL QUALITY RULE: Re-render cleanly at maximum crisp high-definition clarity (sharp hair, crisp eyes, clean fabric texture, balanced contrast). Do NOT copy haze, blur, or corner artifacts from the reference image.`,
+      `STRICT CHARACTER TURNAROUND CONSISTENCY FROM ATTACHED BASE IMAGE [${baseVersionLabel}]:\nRender the exact same character (identical face, hair, body build, proportions, height, artistic style, and clothing/gear) shown in [${baseVersionLabel}], rotated/posed strictly to match the Framing, Camera View, Pose, and Background specified above.\nCRITICAL QUALITY RULE: Re-render cleanly at maximum crisp high-definition clarity matching the exact artistic medium of [${baseVersionLabel}]. Do NOT copy haze, blur, or corner artifacts from the reference image.`,
+    );
+  } else if (hasCustomStyleRef) {
+    lines.push(
+      `QUALITY STANDARD: Render cleanly at crisp high-resolution clarity strictly inside the artistic medium, brushwork/linework, shading, and stylized texture of the World Style Reference image (rich intentional contrast, never muddy, blurry, or reverted to generic digital realism).`,
     );
   } else {
     lines.push(

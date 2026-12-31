@@ -21,9 +21,12 @@ export interface CharacterEnneagram {
 
 export type LookArtStyle =
   | "cinematic_portrait"
+  | "toon_animated"
+  | "stylized_3d"
   | "painterly_concept"
   | "illustrated_novel"
   | "noir_charcoal"
+  | "comic_graphic"
   | "editorial_illustration";
 
 export type LookFraming = "full_body" | "three_quarter" | "bust_portrait";
@@ -115,8 +118,21 @@ export interface WorldLocation {
   significance: string;
 }
 
+export interface AccountStyleReference {
+  id: string;
+  name: string;
+  notes: string;
+  imageDataUrl: string;
+  createdAt: string;
+}
+
 export interface StoryWorld {
   settingPreset: WorldSettingPreset;
+  visualStyle: LookArtStyle;
+  styleReferenceId?: string | null;
+  styleReferenceName?: string;
+  styleReferenceNotes?: string;
+  styleReferenceDataUrl?: string | null;
   name: string;
   planetOrRealm: string;
   timePeriod: string;

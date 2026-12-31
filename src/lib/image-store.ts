@@ -131,6 +131,15 @@ export async function compressPortraitDataUrl(rawDataUrl: string): Promise<{
 }
 
 /**
+ * Compresses an uploaded World Style Reference image into a crisp ~640px JPEG (~40-65 KB)
+ * that is sharp enough for Gemini style matching while staying small enough to sync cleanly
+ * per account inside Firestore `storyTimeUsers/{uid}/meta/preferences` and story documents.
+ */
+export async function compressStyleReferenceDataUrl(rawDataUrl: string): Promise<string> {
+  return resizeDataUrl(rawDataUrl, 640, 640, "image/jpeg", 0.78);
+}
+
+/**
  * Removes a uniform outer studio background via border flood-fill with soft edge feathering
  * so "No Background" character sheets export as true alpha-transparent PNGs for 3D software.
  * When `trimPadding` is true, tight-crops empty outer transparency (with subtle margin) so

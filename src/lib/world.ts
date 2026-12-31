@@ -586,6 +586,11 @@ export const WORLD_PRESET_ORDER: WorldSettingPreset[] = [
 export function createEmptyWorld(): StoryWorld {
   return {
     settingPreset: "custom",
+    visualStyle: "cinematic_portrait",
+    styleReferenceId: null,
+    styleReferenceName: "",
+    styleReferenceNotes: "",
+    styleReferenceDataUrl: null,
     name: "",
     planetOrRealm: "",
     timePeriod: "",
@@ -603,6 +608,7 @@ export function isWorldConfigured(world?: StoryWorld | null): boolean {
   if (!world) return false;
   return Boolean(
     world.settingPreset !== "custom" ||
+    world.styleReferenceDataUrl ||
     world.name.trim() ||
     world.planetOrRealm.trim() ||
     world.timePeriod.trim() ||

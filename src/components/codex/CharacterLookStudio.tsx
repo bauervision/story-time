@@ -136,6 +136,8 @@ export function CharacterLookStudio({
   const world = story.world ?? createEmptyWorld();
   const worldReady = isWorldConfigured(world);
   const worldPreset = WORLD_PRESETS[world.settingPreset] ?? WORLD_PRESETS.custom;
+  const worldStyle: LookArtStyle = world.visualStyle ?? worldPreset.recommendedArtStyle;
+  const worldStyleMeta = LOOK_ART_STYLE_META[worldStyle] ?? LOOK_ART_STYLE_META.cinematic_portrait;
   const isCreature = isCreatureGender(character.gender);
   const worldConflicts = useMemo(
     () => (isCreature ? [] : detectWorldLookConflicts(world, spec)),
@@ -158,6 +160,7 @@ export function CharacterLookStudio({
   const [error, setError] = useState<string | null>(null);
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [imageGenPaused, setImageGenPaused] = useState(false);
+  const [useWorldStyleRef, setUseWorldStyleRef] = useState(true);
   const [showOverrideInput, setShowOverrideInput] = useState(
     Boolean(spec.worldConflictOverride?.trim()),
   );
@@ -296,6 +299,13 @@ export function CharacterLookStudio({
           (renderMode === "refine" || Boolean(directEditText.trim()))
             ? baseVersion.version
             : undefined,
+        customStyleReference:
+          useWorldStyleRef && world.styleReferenceDataUrl && renderMode === "fresh"
+            ? {
+                name: world.styleReferenceName,
+                notes: world.styleReferenceNotes,
+              }
+            : null,
       }),
     [
       character,
@@ -308,6 +318,7 @@ export function CharacterLookStudio({
       baseVersion,
       activeImageSrc,
       renderMode,
+      useWorldStyleRef,
     ],
   );
 
@@ -521,6 +532,16 @@ export function CharacterLookStudio({
               ? `Refine (${LOOK_CAMERA_VIEW_META[effectiveSpec.cameraView].shortLabel})`
               : `Clean Fresh (${LOOK_CAMERA_VIEW_META[effectiveSpec.cameraView].shortLabel})`;
 
+      // Attach World Style Reference on fresh passes (skip on baseReference turnarounds/edits since the base already carries the style)
+      const worldStyleReference =
+        !baseReference && useWorldStyleRef && world.styleReferenceDataUrl
+          ? {
+              name: world.styleReferenceName ?? "",
+              notes: world.styleReferenceNotes ?? "",
+              imageDataUrl: world.styleReferenceDataUrl,
+            }
+          : null;
+
       const response = await fetch("/api/character-look", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -544,6 +565,7 @@ export function CharacterLookStudio({
           remixRefs: resolvedRemixRefs,
           editInstruction: editNote,
           operationLabel,
+          worldStyleReference,
           baseReference,
         }),
       });
@@ -869,6 +891,33 @@ export function CharacterLookStudio({
               <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <Globe className="h-3.5 w-3.5 shrink-0" style={{ color: worldPreset.accent }} />
                 <span className="font-semibold text-slate-100">World: {worldPreset.label}</span>
+                <span className="rounded bg-black/30 border border-white/10 px-1.5 py-0.5 text-[10px] font-medium text-sky-200">
+                  Style: {worldStyleMeta.shortLabel}
+                </span>
+                {world.styleReferenceDataUrl && (
+                  <button
+                    type="button"
+                    onClick={() => setUseWorldStyleRef((prev) => !prev)}
+                    title={
+                      useWorldStyleRef
+                        ? "World Style Reference image is active for fresh renders — click to mute for this character"
+                        : "World Style Reference image is muted — click to re-enable"
+                    }
+                    className={`inline-flex items-center gap-1.5 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
+                      useWorldStyleRef
+                        ? "border-indigo-400/50 bg-indigo-500/20 text-indigo-100"
+                        : "border-white/10 bg-black/25 text-slate-400 line-through"
+                    }`}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={world.styleReferenceDataUrl}
+                      alt={world.styleReferenceName || "Style ref"}
+                      className="h-3.5 w-3.5 rounded-sm object-cover"
+                    />
+                    Ref: {world.styleReferenceName || "Custom"}
+                  </button>
+                )}
                 {(world.name || world.planetOrRealm || world.timePeriod) && (
                   <span className="text-slate-300 truncate">
                     ·{" "}
@@ -880,13 +929,13 @@ export function CharacterLookStudio({
                 )}
               </div>
               <div className="flex items-center gap-2 shrink-0">
-                {spec.artStyle !== worldPreset.recommendedArtStyle && (
+                {spec.artStyle !== worldStyle && (
                   <button
                     type="button"
-                    onClick={() => updateSpec({ artStyle: worldPreset.recommendedArtStyle })}
+                    onClick={() => updateSpec({ artStyle: worldStyle })}
                     className="rounded-lg border border-white/15 bg-black/25 px-2 py-0.5 text-[11px] font-medium text-slate-200 hover:bg-black/40 transition-colors"
                   >
-                    Use {LOOK_ART_STYLE_META[worldPreset.recommendedArtStyle].shortLabel}
+                    Match World ({worldStyleMeta.shortLabel})
                   </button>
                 )}
                 {onJumpToWorld && (
@@ -1187,25 +1236,47 @@ export function CharacterLookStudio({
                 </div>
 
                 <div className="space-y-2">
-                  <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                    Visual Rendering Style
-                  </label>
-                  <div className="flex flex-wrap gap-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <label className="block text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                      Visual Rendering Style
+                    </label>
+                    {world.styleReferenceDataUrl && useWorldStyleRef && (
+                      <span className="text-[10px] font-medium text-indigo-300">
+                        Active: World Ref &ldquo;{world.styleReferenceName || "Custom"}&rdquo;
+                        (click any preset below to override)
+                      </span>
+                    )}
+                  </div>
+                  <div
+                    className={`flex flex-wrap gap-1.5 transition-opacity ${
+                      world.styleReferenceDataUrl && useWorldStyleRef
+                        ? "opacity-55 hover:opacity-100"
+                        : ""
+                    }`}
+                  >
                     {(Object.keys(LOOK_ART_STYLE_META) as LookArtStyle[]).map((styleKey) => {
                       const meta = LOOK_ART_STYLE_META[styleKey];
-                      const active = spec.artStyle === styleKey;
+                      const active =
+                        !(world.styleReferenceDataUrl && useWorldStyleRef) &&
+                        spec.artStyle === styleKey;
                       return (
                         <button
                           key={styleKey}
                           type="button"
-                          onClick={() => updateSpec({ artStyle: styleKey })}
-                          className={`rounded-lg border px-2.5 py-1 text-xs font-medium transition-colors ${
+                          title={meta.tagline}
+                          onClick={() => {
+                            if (world.styleReferenceDataUrl && useWorldStyleRef) {
+                              setUseWorldStyleRef(false);
+                            }
+                            updateSpec({ artStyle: styleKey });
+                          }}
+                          className={`rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors ${
                             active
                               ? "border-sky-400/60 bg-sky-500/20 text-sky-100"
                               : "border-[#232D42] bg-[#101522] text-slate-400 hover:border-[#32405E] hover:text-slate-200"
                           }`}
                         >
-                          {meta.label}
+                          {meta.shortLabel}
                         </button>
                       );
                     })}

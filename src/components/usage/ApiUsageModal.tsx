@@ -203,7 +203,7 @@ export function ApiUsageModal({
 
   const filteredEvents = useMemo(() => {
     if (filter === "images") return events.filter((e) => e.endpoint === "character-look");
-    if (filter === "text") return events.filter((e) => e.endpoint === "character-check");
+    if (filter === "text") return events.filter((e) => e.endpoint !== "character-look");
     if (filter === "errors") return events.filter((e) => e.status === "error");
     return events;
   }, [events, filter]);

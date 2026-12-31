@@ -9,8 +9,8 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { getFirebaseClient } from "@/lib/firebase/client";
-import { dedupeStories, storyProjectSchema } from "@/lib/storage";
-import type { StoryProject, StoryWorkspaceData } from "@/types/story";
+import { dedupeStories, dedupeStyleReferences, storyProjectSchema } from "@/lib/storage";
+import type { AccountStyleReference, StoryProject, StoryWorkspaceData } from "@/types/story";
 
 /**
  * Isolated root collection inside shared Firebase project `prototypes-19dff`
@@ -39,9 +39,11 @@ function prefsDocRef(uid: string) {
 export async function bootstrapUserCloudWorkspace(
   uid: string,
   localWorkspace: StoryWorkspaceData,
+  localStyleRefs: AccountStyleReference[] = [],
 ): Promise<{
   stories: StoryProject[];
   activeStoryId: string;
+  styleReferences: AccountStyleReference[];
   migratedCount: number;
 }> {
   const client = getFirebaseClient();
@@ -52,6 +54,14 @@ export async function bootstrapUserCloudWorkspace(
   }
 
   const [storiesSnap, prefSnap] = await Promise.all([getDocs(colRef), getDoc(prefRef)]);
+  const prefData = prefSnap.exists()
+    ? (prefSnap.data() as { activeStoryId?: unknown; styleReferences?: unknown })
+    : undefined;
+
+  const cloudStyleRefs = Array.isArray(prefData?.styleReferences)
+    ? dedupeStyleReferences(prefData.styleReferences as AccountStyleReference[])
+    : [];
+  const mergedStyleRefs = dedupeStyleReferences([...cloudStyleRefs, ...localStyleRefs]);
 
   const cloudStoriesRaw: StoryProject[] = [];
   for (const docSnap of storiesSnap.docs) {
@@ -68,14 +78,20 @@ export async function bootstrapUserCloudWorkspace(
     for (const story of localWorkspace.stories) {
       batch.set(doc(colRef, story.id), story);
     }
-    batch.set(prefRef, {
-      activeStoryId: localWorkspace.activeStoryId,
-      updatedAt: new Date().toISOString(),
-    });
+    batch.set(
+      prefRef,
+      {
+        activeStoryId: localWorkspace.activeStoryId,
+        styleReferences: mergedStyleRefs,
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true },
+    );
     await batch.commit();
     return {
       stories: localWorkspace.stories,
       activeStoryId: localWorkspace.activeStoryId,
+      styleReferences: mergedStyleRefs,
       migratedCount: localWorkspace.stories.length,
     };
   }
@@ -86,11 +102,19 @@ export async function bootstrapUserCloudWorkspace(
     (s) => !cloudIds.has(s.id) && !s.isExample && s.id !== "story-glass-meridian",
   );
 
-  if (localOnlyStories.length > 0) {
+  if (localOnlyStories.length > 0 || mergedStyleRefs.length !== cloudStyleRefs.length) {
     const batch = writeBatch(client.db);
     for (const story of localOnlyStories) {
       batch.set(doc(colRef, story.id), story);
     }
+    batch.set(
+      prefRef,
+      {
+        styleReferences: mergedStyleRefs,
+        updatedAt: new Date().toISOString(),
+      },
+      { merge: true },
+    );
     await batch.commit();
   }
 
@@ -98,7 +122,6 @@ export async function bootstrapUserCloudWorkspace(
     b.updatedAt.localeCompare(a.updatedAt),
   );
 
-  const prefData = prefSnap.exists() ? (prefSnap.data() as { activeStoryId?: unknown }) : undefined;
   const preferredId =
     typeof prefData?.activeStoryId === "string" &&
     merged.some((s) => s.id === prefData.activeStoryId)
@@ -108,8 +131,45 @@ export async function bootstrapUserCloudWorkspace(
   return {
     stories: merged,
     activeStoryId: preferredId,
+    styleReferences: mergedStyleRefs,
     migratedCount: localOnlyStories.length,
   };
+}
+
+export function subscribeUserStyleReferences(
+  uid: string,
+  onUpdate: (refs: AccountStyleReference[]) => void,
+): () => void {
+  const ref = prefsDocRef(uid);
+  if (!ref) return () => {};
+  return onSnapshot(
+    ref,
+    (snapshot) => {
+      if (!snapshot.exists()) return;
+      const data = snapshot.data() as { styleReferences?: unknown };
+      if (!Array.isArray(data?.styleReferences)) return;
+      onUpdate(dedupeStyleReferences(data.styleReferences as AccountStyleReference[]));
+    },
+    () => {
+      // Errors are surfaced by subscribeUserStories.
+    },
+  );
+}
+
+export async function saveCloudStyleReferences(
+  uid: string,
+  styleReferences: AccountStyleReference[],
+): Promise<void> {
+  const ref = prefsDocRef(uid);
+  if (!ref) return;
+  await setDoc(
+    ref,
+    {
+      styleReferences: dedupeStyleReferences(styleReferences),
+      updatedAt: new Date().toISOString(),
+    },
+    { merge: true },
+  );
 }
 
 export function subscribeUserStories(
@@ -173,6 +233,7 @@ export async function saveCloudActiveStoryId(uid: string, activeStoryId: string)
 export async function uploadWorkspaceToCloud(
   uid: string,
   workspace: StoryWorkspaceData,
+  styleReferences?: AccountStyleReference[],
 ): Promise<void> {
   const client = getFirebaseClient();
   const colRef = storiesCollectionRef(uid);
@@ -183,9 +244,14 @@ export async function uploadWorkspaceToCloud(
   for (const story of workspace.stories) {
     batch.set(doc(colRef, story.id), story);
   }
-  batch.set(prefRef, {
-    activeStoryId: workspace.activeStoryId,
-    updatedAt: new Date().toISOString(),
-  });
+  batch.set(
+    prefRef,
+    {
+      activeStoryId: workspace.activeStoryId,
+      ...(styleReferences ? { styleReferences: dedupeStyleReferences(styleReferences) } : {}),
+      updatedAt: new Date().toISOString(),
+    },
+    { merge: true },
+  );
   await batch.commit();
 }

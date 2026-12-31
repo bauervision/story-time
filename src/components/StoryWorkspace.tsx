@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Activity,
   BookOpen,
+  Check,
   ChevronDown,
   Cloud,
   CloudOff,
@@ -13,6 +14,7 @@ import {
   GitBranch,
   Globe,
   Lightbulb,
+  Pencil,
   Plus,
   RefreshCw,
   Scale,
@@ -46,7 +48,9 @@ import {
   deleteCloudStory,
   saveCloudActiveStoryId,
   saveCloudStory,
+  saveCloudStyleReferences,
   subscribeUserStories,
+  subscribeUserStyleReferences,
   uploadWorkspaceToCloud,
 } from "@/lib/firebase/firestore-sync";
 import { countWords } from "@/lib/graph";
@@ -56,14 +60,24 @@ import {
   createStarterStory,
   EXAMPLE_STORY_ID,
 } from "@/lib/starter-story";
-import { dedupeStories, loadWorkspace, parseImportedWorkspace, saveWorkspace } from "@/lib/storage";
+import {
+  dedupeStories,
+  dedupeStyleReferences,
+  loadStyleReferenceLibrary,
+  loadWorkspace,
+  parseImportedWorkspace,
+  saveStyleReferenceLibrary,
+  saveWorkspace,
+} from "@/lib/storage";
 import type {
+  AccountStyleReference,
   BrainstormEdge,
   BrainstormEdgeKind,
   CharacterCheckRecord,
   CharacterProfile,
   EdgeKind,
   IdeaSpark,
+  LookArtStyle,
   PlotEdge,
   PlotNode,
   StoryProject,
@@ -77,6 +91,7 @@ const ONBOARDED_KEY = "story-time:onboarded:v1";
 
 export function StoryWorkspace() {
   const [workspace, setWorkspace] = useState<StoryWorkspaceData>(() => createInitialWorkspace());
+  const [accountStyleRefs, setAccountStyleRefs] = useState<AccountStyleReference[]>([]);
   const [hydrated, setHydrated] = useState(false);
   const [showLanding, setShowLanding] = useState(true);
 
@@ -99,6 +114,8 @@ export function StoryWorkspace() {
 
   // Header popover & modals
   const [storyMenuOpen, setStoryMenuOpen] = useState(false);
+  const [renamingStory, setRenamingStory] = useState(false);
+  const [inlineTitleDraft, setInlineTitleDraft] = useState("");
   const [newStoryOpen, setNewStoryOpen] = useState(false);
   const [storySettingsOpen, setStorySettingsOpen] = useState(false);
   const [importModalOpen, setImportModalOpen] = useState(false);
@@ -114,15 +131,18 @@ export function StoryWorkspace() {
 
   const menuRef = useRef<HTMLDivElement>(null);
   const workspaceRef = useRef<StoryWorkspaceData>(workspace);
+  const styleRefsRef = useRef<AccountStyleReference[]>(accountStyleRefs);
   const cloudReadyRef = useRef(false);
   const pendingCloudTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
 
   workspaceRef.current = workspace;
+  styleRefsRef.current = accountStyleRefs;
 
   // Hydrate local-first storage immediately
   useEffect(() => {
     const loaded = loadWorkspace();
     setWorkspace(loaded);
+    setAccountStyleRefs(loadStyleReferenceLibrary());
     try {
       const seen = window.localStorage.getItem(ONBOARDED_KEY) === "1";
       setShowLanding(!seen);
@@ -147,6 +167,12 @@ export function StoryWorkspace() {
     saveWorkspace(workspace);
   }, [workspace, hydrated]);
 
+  // Persist account style reference library locally
+  useEffect(() => {
+    if (!hydrated) return;
+    saveStyleReferenceLibrary(accountStyleRefs);
+  }, [accountStyleRefs, hydrated]);
+
   // Subscribe to Firebase Auth state
   useEffect(() => {
     if (!hydrated) return;
@@ -165,12 +191,13 @@ export function StoryWorkspace() {
     if (!hydrated || !user) return;
     let cancelled = false;
     let unsubscribeStories: (() => void) | null = null;
+    let unsubscribeStyleRefs: (() => void) | null = null;
     const timersMap = pendingCloudTimers.current;
 
     setSyncState("syncing");
     setSyncError(null);
 
-    bootstrapUserCloudWorkspace(user.uid, workspaceRef.current)
+    bootstrapUserCloudWorkspace(user.uid, workspaceRef.current, styleRefsRef.current)
       .then((bootstrapped) => {
         if (cancelled) return;
         cloudReadyRef.current = true;
@@ -179,7 +206,13 @@ export function StoryWorkspace() {
           activeStoryId: bootstrapped.activeStoryId,
           stories: bootstrapped.stories,
         });
+        setAccountStyleRefs(bootstrapped.styleReferences);
         setSyncState(pwa.isOnline ? "synced" : "offline");
+
+        unsubscribeStyleRefs = subscribeUserStyleReferences(user.uid, (cloudRefs) => {
+          if (cancelled) return;
+          setAccountStyleRefs(cloudRefs);
+        });
 
         unsubscribeStories = subscribeUserStories(
           user.uid,
@@ -221,6 +254,7 @@ export function StoryWorkspace() {
       cancelled = true;
       cloudReadyRef.current = false;
       unsubscribeStories?.();
+      unsubscribeStyleRefs?.();
       for (const timer of timersMap.values()) {
         clearTimeout(timer);
       }
@@ -326,7 +360,18 @@ export function StoryWorkspace() {
 
   function handleCreateStory(event: React.FormEvent) {
     event.preventDefault();
-    const story = createBlankStory(draftTitle, draftGenre, draftLogline);
+    let title = draftTitle.trim();
+    if (!title) {
+      const existingTitles = new Set(workspace.stories.map((s) => s.title.toLowerCase()));
+      if (!existingTitles.has("untitled story")) {
+        title = "Untitled Story";
+      } else {
+        let n = 2;
+        while (existingTitles.has(`untitled story ${n}`)) n += 1;
+        title = `Untitled Story ${n}`;
+      }
+    }
+    const story = createBlankStory(title, draftGenre, draftLogline);
     setWorkspace((prev) => ({
       ...prev,
       activeStoryId: story.id,
@@ -504,6 +549,24 @@ export function StoryWorkspace() {
     setStorySettingsOpen(true);
   }
 
+  function startInlineStoryRename() {
+    if (viewingExample) return;
+    setStoryMenuOpen(false);
+    setInlineTitleDraft(activeStory.title);
+    setRenamingStory(true);
+  }
+
+  function commitInlineStoryRename() {
+    const trimmed = inlineTitleDraft.trim();
+    if (trimmed && trimmed !== activeStory.title) {
+      updateActiveStory((story) => ({
+        ...story,
+        title: trimmed,
+      }));
+    }
+    setRenamingStory(false);
+  }
+
   function handleSaveStorySettings(event: React.FormEvent) {
     event.preventDefault();
     updateActiveStory((story) => ({
@@ -572,7 +635,7 @@ export function StoryWorkspace() {
     if (!user) return;
     setSyncState("syncing");
     setSyncError(null);
-    await uploadWorkspaceToCloud(user.uid, workspaceRef.current);
+    await uploadWorkspaceToCloud(user.uid, workspaceRef.current, styleRefsRef.current);
     setSyncState(window.navigator.onLine ? "synced" : "offline");
   }
 
@@ -589,16 +652,87 @@ export function StoryWorkspace() {
   const handleUpdateWorld = useCallback(
     (patch: Partial<StoryWorld>) => {
       const now = new Date().toISOString();
-      updateActiveStory((story) => ({
-        ...story,
-        world: {
+      updateActiveStory((story) => {
+        const nextWorld: StoryWorld = {
           ...(story.world ?? createEmptyWorld()),
           ...patch,
           updatedAt: now,
-        },
+        };
+        const nextCharacters =
+          patch.visualStyle && patch.visualStyle !== story.world?.visualStyle
+            ? story.characters.map((char) =>
+                (char.lookVersions?.length ?? 0) === 0
+                  ? {
+                      ...char,
+                      lookSpec: { ...char.lookSpec, artStyle: patch.visualStyle! },
+                      updatedAt: now,
+                    }
+                  : char,
+              )
+            : story.characters;
+        return {
+          ...story,
+          world: nextWorld,
+          characters: nextCharacters,
+        };
+      });
+    },
+    [updateActiveStory],
+  );
+
+  const handleApplyVisualStyleToAllCharacters = useCallback(
+    (style: LookArtStyle) => {
+      const now = new Date().toISOString();
+      updateActiveStory((story) => ({
+        ...story,
+        characters: story.characters.map((char) => ({
+          ...char,
+          lookSpec: { ...char.lookSpec, artStyle: style },
+          updatedAt: now,
+        })),
       }));
     },
     [updateActiveStory],
+  );
+
+  const handleSaveAccountStyleRef = useCallback(
+    (entry: AccountStyleReference) => {
+      setAccountStyleRefs((prev) => {
+        const next = dedupeStyleReferences([entry, ...prev.filter((r) => r.id !== entry.id)]);
+        if (user && cloudReadyRef.current) {
+          void saveCloudStyleReferences(user.uid, next).catch(() => {});
+        }
+        return next;
+      });
+    },
+    [user],
+  );
+
+  const handleDeleteAccountStyleRef = useCallback(
+    (refId: string) => {
+      setAccountStyleRefs((prev) => {
+        const next = prev.filter((r) => r.id !== refId);
+        if (user && cloudReadyRef.current) {
+          void saveCloudStyleReferences(user.uid, next).catch(() => {});
+        }
+        return next;
+      });
+      // If active story was pointing at this reference, detach cleanly
+      updateActiveStory((story) => {
+        if (story.world?.styleReferenceId !== refId) return story;
+        return {
+          ...story,
+          world: {
+            ...story.world,
+            styleReferenceId: null,
+            styleReferenceName: "",
+            styleReferenceNotes: "",
+            styleReferenceDataUrl: null,
+          },
+        };
+      });
+    },
+    [user, updateActiveStory],
   );
 
   // --- Plot Nodes & Edges ---
@@ -720,7 +854,11 @@ export function StoryWorkspace() {
       color,
       archetype: "",
       enneagram: createEmptyEnneagram(),
-      lookSpec: { ...createEmptyLookSpec(), backgroundMode: "no_background" },
+      lookSpec: {
+        ...createEmptyLookSpec(),
+        artStyle: activeStory.world?.visualStyle ?? "cinematic_portrait",
+        backgroundMode: "no_background",
+      },
       lookVersions: [],
       activeLookVersionId: null,
       traits: [],
@@ -744,7 +882,7 @@ export function StoryWorkspace() {
       characters: [...story.characters, profile],
     }));
     return id;
-  }, [activeStory.characters.length, updateActiveStory]);
+  }, [activeStory.characters.length, activeStory.world?.visualStyle, updateActiveStory]);
 
   const handleUpdateCharacter = useCallback(
     (characterId: string, patch: Partial<CharacterProfile>) => {
@@ -1120,27 +1258,83 @@ export function StoryWorkspace() {
 
           <div className="hidden sm:block h-5 w-px bg-[#20283B] shrink-0" />
 
-          {/* Story Switcher Popover */}
+          {/* Story Switcher + Quick Inline Rename */}
           <div className="relative min-w-0 flex-1 sm:flex-initial" ref={menuRef}>
-            <button
-              type="button"
-              onClick={() => setStoryMenuOpen((prev) => !prev)}
-              className={`inline-flex w-full sm:w-auto items-center justify-between sm:justify-start gap-2 rounded-xl border px-3 py-1.5 text-xs font-medium transition-colors sm:max-w-[260px] ${
-                viewingExample
-                  ? "border-amber-500/45 bg-amber-500/10 text-amber-100 hover:border-amber-400/70"
-                  : "border-[#232D42] bg-[#121724] text-slate-200 hover:border-[#364463]"
-              }`}
-            >
-              <span className="flex items-center gap-1.5 min-w-0">
-                {viewingExample && (
-                  <span className="rounded bg-amber-500/25 border border-amber-400/40 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-200 shrink-0">
-                    Example
+            {renamingStory ? (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  commitInlineStoryRename();
+                }}
+                className="inline-flex w-full sm:w-auto items-center gap-1 rounded-xl border border-indigo-400/70 bg-[#121724] px-2.5 py-1 shadow-md shadow-indigo-950/40"
+              >
+                <input
+                  type="text"
+                  autoFocus
+                  aria-label="Story title"
+                  value={inlineTitleDraft}
+                  onChange={(e) => setInlineTitleDraft(e.target.value)}
+                  onFocus={(e) => e.currentTarget.select()}
+                  onBlur={commitInlineStoryRename}
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      setRenamingStory(false);
+                    }
+                  }}
+                  placeholder="Enter story title..."
+                  className="w-full sm:w-44 bg-transparent text-xs font-semibold text-slate-100 placeholder:text-slate-500 focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  aria-label="Save story title"
+                  onMouseDown={(e) => e.preventDefault()}
+                  className="rounded-md bg-indigo-500/25 p-1 text-indigo-200 hover:bg-indigo-500/40 transition-colors shrink-0"
+                >
+                  <Check className="h-3 w-3" />
+                </button>
+              </form>
+            ) : (
+              <div
+                className={`inline-flex w-full sm:w-auto items-center rounded-xl border text-xs font-medium transition-colors sm:max-w-[280px] ${
+                  viewingExample
+                    ? "border-amber-500/45 bg-amber-500/10 text-amber-100 hover:border-amber-400/70"
+                    : "border-[#232D42] bg-[#121724] text-slate-200 hover:border-[#364463]"
+                }`}
+              >
+                <button
+                  type="button"
+                  onClick={() => setStoryMenuOpen((prev) => !prev)}
+                  onDoubleClick={() => startInlineStoryRename()}
+                  title={
+                    viewingExample
+                      ? "Switch stories"
+                      : "Switch stories (or click pencil / double-click to rename)"
+                  }
+                  className="inline-flex min-w-0 flex-1 items-center justify-between sm:justify-start gap-1.5 px-3 py-1.5 text-left"
+                >
+                  <span className="flex items-center gap-1.5 min-w-0">
+                    {viewingExample && (
+                      <span className="rounded bg-amber-500/25 border border-amber-400/40 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wider text-amber-200 shrink-0">
+                        Example
+                      </span>
+                    )}
+                    <span className="truncate font-semibold">{activeStory.title}</span>
                   </span>
+                  <ChevronDown className="h-3.5 w-3.5 text-slate-400 shrink-0" />
+                </button>
+                {!viewingExample && (
+                  <button
+                    type="button"
+                    onClick={startInlineStoryRename}
+                    aria-label="Rename story"
+                    title="Rename story"
+                    className="border-l border-[#232D42] px-2 py-1.5 text-slate-400 hover:text-indigo-300 transition-colors shrink-0"
+                  >
+                    <Pencil className="h-3 w-3" />
+                  </button>
                 )}
-                <span className="truncate font-semibold">{activeStory.title}</span>
-              </span>
-              <ChevronDown className="h-3.5 w-3.5 text-slate-400 shrink-0" />
-            </button>
+              </div>
+            )}
 
             {storyMenuOpen && (
               <div className="fixed sm:absolute left-3 sm:left-0 right-3 sm:right-auto top-[58px] sm:top-full sm:mt-2 z-50 sm:w-80 rounded-2xl border border-[#27324A] bg-[#101522] p-2.5 shadow-2xl shadow-black/80">
@@ -1246,7 +1440,7 @@ export function StoryWorkspace() {
                     className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs text-slate-300 hover:bg-[#171E2E] transition-colors"
                   >
                     <Settings2 className="h-4 w-4 text-slate-400" />
-                    Story Details &amp; Logline
+                    Rename, Genre &amp; Logline
                   </button>
                   {!pwa.isStandalone && (
                     <button
@@ -1284,6 +1478,23 @@ export function StoryWorkspace() {
               </div>
             )}
           </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              setStoryMenuOpen(false);
+              setDraftTitle("");
+              setDraftGenre("");
+              setDraftLogline("");
+              setNewStoryOpen(true);
+            }}
+            title="Start a new story project"
+            className="inline-flex shrink-0 items-center gap-1 rounded-xl border border-indigo-400/40 bg-indigo-500/15 px-2.5 py-1.5 text-xs font-semibold text-indigo-200 hover:border-indigo-400/70 hover:bg-indigo-500/25 transition-colors"
+          >
+            <Plus className="h-3.5 w-3.5 text-indigo-300" />
+            <span className="hidden xl:inline">New Story</span>
+            <span className="hidden sm:inline xl:hidden">New</span>
+          </button>
         </div>
 
         {/* Center: Desktop Workspace Tabs */}
@@ -1429,7 +1640,12 @@ export function StoryWorkspace() {
         {activeTab === "world" && (
           <WorldDesignerView
             story={activeStory}
+            accountStyleRefs={accountStyleRefs}
+            isSignedIn={Boolean(user)}
             onUpdateWorld={handleUpdateWorld}
+            onSaveAccountStyleRef={handleSaveAccountStyleRef}
+            onDeleteAccountStyleRef={handleDeleteAccountStyleRef}
+            onApplyVisualStyleToAllCharacters={handleApplyVisualStyleToAllCharacters}
             onJumpToCodex={() => setActiveTab("codex")}
             onOpenExampleStory={handleOpenExampleStory}
           />
@@ -1661,13 +1877,14 @@ export function StoryWorkspace() {
         <form id="new-story-form" onSubmit={handleCreateStory} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-slate-300 mb-1">Story Title</label>
+              <label className="block text-xs font-medium text-slate-300 mb-1">
+                Story Title <span className="text-slate-500">(Optional)</span>
+              </label>
               <input
                 type="text"
-                required
                 value={draftTitle}
                 onChange={(e) => setDraftTitle(e.target.value)}
-                placeholder="e.g. The Salt Choir"
+                placeholder="Leave blank to start untitled & brainstorm..."
                 className="w-full rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
               />
             </div>
@@ -1742,10 +1959,10 @@ export function StoryWorkspace() {
               <label className="block text-xs font-medium text-slate-300 mb-1">Story Title</label>
               <input
                 type="text"
-                required
                 value={draftTitle}
                 onChange={(e) => setDraftTitle(e.target.value)}
-                className="w-full rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-sm text-slate-100 focus:border-indigo-400 focus:outline-none"
+                placeholder="Untitled Story"
+                className="w-full rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-sm text-slate-100 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
               />
             </div>
             <div>

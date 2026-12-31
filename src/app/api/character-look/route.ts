@@ -52,6 +52,19 @@ const lookRequestSchema = z.object({
           "gothic_horror",
         ])
         .default("custom"),
+      visualStyle: z
+        .enum([
+          "cinematic_portrait",
+          "toon_animated",
+          "stylized_3d",
+          "painterly_concept",
+          "illustrated_novel",
+          "noir_charcoal",
+          "comic_graphic",
+          "editorial_illustration",
+        ])
+        .optional()
+        .default("cinematic_portrait"),
       name: z.string().max(200).default(""),
       planetOrRealm: z.string().max(200).default(""),
       timePeriod: z.string().max(200).default(""),
@@ -100,9 +113,12 @@ const lookRequestSchema = z.object({
     artStyle: z
       .enum([
         "cinematic_portrait",
+        "toon_animated",
+        "stylized_3d",
         "painterly_concept",
         "illustrated_novel",
         "noir_charcoal",
+        "comic_graphic",
         "editorial_illustration",
       ])
       .default("cinematic_portrait"),
@@ -120,6 +136,14 @@ const lookRequestSchema = z.object({
   }),
   editInstruction: z.string().max(1000).optional().default(""),
   operationLabel: z.string().max(120).optional().default(""),
+  worldStyleReference: z
+    .object({
+      name: z.string().max(120).optional().default(""),
+      notes: z.string().max(2000).optional().default(""),
+      imageDataUrl: z.string().max(2_500_000),
+    })
+    .nullable()
+    .optional(),
   baseReference: z
     .object({
       versionId: z.string().max(80),
@@ -234,11 +258,13 @@ export async function POST(request: Request) {
     remixRefs,
     editInstruction,
     operationLabel,
+    worldStyleReference,
     baseReference,
   } = parsed.data;
   const normalizedWorld: StoryWorld | null = world
     ? {
         settingPreset: world.settingPreset as WorldSettingPreset,
+        visualStyle: world.visualStyle as LookArtStyle,
         name: world.name,
         planetOrRealm: world.planetOrRealm,
         timePeriod: world.timePeriod,
@@ -283,6 +309,12 @@ export async function POST(request: Request) {
     })),
     editInstruction,
     baseVersionLabel: baseReference?.versionLabel,
+    customStyleReference: worldStyleReference?.imageDataUrl
+      ? {
+          name: worldStyleReference.name,
+          notes: worldStyleReference.notes,
+        }
+      : null,
   });
 
   if (!apiKey) {
@@ -298,6 +330,24 @@ export async function POST(request: Request) {
   }
 
   const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
+
+  // Attach World Visual Style Reference (style-only transfer: medium, brushwork, shading, palette — NEVER copy subject)
+  let attachedWorldStyleRef = false;
+  if (worldStyleReference?.imageDataUrl) {
+    const parsedStyleRef = parseDataUrl(worldStyleReference.imageDataUrl);
+    if (parsedStyleRef) {
+      attachedWorldStyleRef = true;
+      parts.push({
+        text: `WORLD VISUAL STYLE REFERENCE IMAGE${worldStyleReference.name ? ` ["${worldStyleReference.name}"]` : ""} — THIS IMAGE DEFINES THE REQUIRED ARTISTIC STYLE: Replicate this exact artistic medium, brushwork, line weight, facial/eye stylization, shading, color palette harmony, and surface texture when drawing the new character below.${worldStyleReference.notes?.trim() ? ` Key style DNA to match closely: ${worldStyleReference.notes.trim()}` : ""} DO NOT copy the specific people, outfits, poses, or background scenery from this image — transfer ONLY the unmistakable artistic style onto the new character.`,
+      });
+      parts.push({
+        inlineData: {
+          mimeType: parsedStyleRef.mimeType,
+          data: parsedStyleRef.data,
+        },
+      });
+    }
+  }
 
   // Attach Base Reference image first when directing an iterative update or 3D turnaround angle
   if (baseReference?.imageDataUrl) {
@@ -342,7 +392,9 @@ export async function POST(request: Request) {
     spec.pose === "t_pose" && (spec.cameraView === "front" || spec.cameraView === "back");
   const aspectRatio = needsWideTposeFrame ? "1:1" : spec.framing === "full_body" ? "9:16" : "3:4";
   const referenceImagesCount =
-    (baseReference?.imageDataUrl ? 1 : 0) + remixRefs.filter((r) => Boolean(r.imageDataUrl)).length;
+    (attachedWorldStyleRef ? 1 : 0) +
+    (baseReference?.imageDataUrl ? 1 : 0) +
+    remixRefs.filter((r) => Boolean(r.imageDataUrl)).length;
   const resolvedOperation =
     operationLabel.trim() ||
     (editInstruction.trim()
