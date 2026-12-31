@@ -31,7 +31,11 @@ import {
 } from "@/lib/constants";
 import { createEmptyLookSpec, formatEnneagramBadge } from "@/lib/enneagram";
 import { orderNodesTopologically } from "@/lib/graph";
-import { generateRandomCharacterPatch, type RandomRollTarget } from "@/lib/random-character";
+import {
+  generateRandomCharacterPatch,
+  type RandomAgeGroup,
+  type RandomRollTarget,
+} from "@/lib/random-character";
 import { isWorldConfigured, WORLD_PRESETS } from "@/lib/world";
 import type {
   CharacterLookVersion,
@@ -80,6 +84,7 @@ export function CharacterCodexView({
   const [mobileShowDetail, setMobileShowDetail] = useState(Boolean(selectedCharacterId));
   const [stageCollapsed, setStageCollapsed] = useState(false);
   const [remixRefs, setRemixRefs] = useState<LookRemixReference[]>([]);
+  const [rollAgeGroup, setRollAgeGroup] = useState<RandomAgeGroup>("adult");
   const stageRenderActionRef = useRef<(() => void) | null>(null);
   const [stageRenderStatus, setStageRenderStatus] = useState<LookStudioRenderState>({
     generating: false,
@@ -399,10 +404,12 @@ export function CharacterCodexView({
               : undefined
           }
           stageRenderStatus={stageRenderStatus}
+          rollAgeGroup={rollAgeGroup}
+          onChangeRollAgeGroup={setRollAgeGroup}
           onRandomizeCharacter={(target: RandomRollTarget) =>
             onUpdateCharacter(
               activeCharacter.id,
-              generateRandomCharacterPatch(activeCharacter, story.world, target),
+              generateRandomCharacterPatch(activeCharacter, story.world, target, rollAgeGroup),
             )
           }
           onTriggerFirstRender={handleTriggerFirstRender}
@@ -614,6 +621,8 @@ export function CharacterCodexView({
                   onOpenApiUsage={onOpenApiUsage}
                   onRegisterRenderAction={handleRegisterRenderAction}
                   onRenderStateChange={setStageRenderStatus}
+                  rollAgeGroup={rollAgeGroup}
+                  onChangeRollAgeGroup={setRollAgeGroup}
                   stageOpenOnDesktop={!stageCollapsed}
                 />
               </div>

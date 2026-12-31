@@ -12,6 +12,17 @@ import type {
 } from "@/types/story";
 
 export type RandomRollTarget = "female" | "male" | "creature";
+export type RandomAgeGroup = "child" | "teen" | "adult" | "elder";
+
+export const RANDOM_AGE_GROUP_OPTIONS: ReadonlyArray<{
+  id: RandomAgeGroup;
+  label: string;
+}> = [
+  { id: "child", label: "Child" },
+  { id: "teen", label: "Teen" },
+  { id: "adult", label: "Adult" },
+  { id: "elder", label: "Elder" },
+];
 
 export function isCreatureGender(gender?: string | null): boolean {
   const g = (gender ?? "").trim().toLowerCase();
@@ -95,83 +106,271 @@ const SURNAMES = [
   "Cross",
 ] as const;
 
-const AGE_RANGES = [
-  "Early 20s",
-  "Late 20s",
-  "Early 30s",
-  "Late 30s",
-  "Mid-40s",
-  "Early 50s",
-  "Late 50s",
-] as const;
-
-const BUILDS_BY_GENDER: Record<HumanGenderBucket, readonly string[]> = {
-  Female: [
-    "Athletic and wiry, alert coiled posture",
-    "Lean and tall, quiet deliberate bearing",
-    "Compact and agile, poised on the balls of her feet",
-    "Slender with strong shoulders and steady upright posture",
-    "Weathered and sinewy, scarred hands, calm stillness",
-  ],
-  Male: [
-    "Broad-shouldered and sturdy, grounded heavy stance",
-    "Tall and lean, weathered angular frame, watchful posture",
-    "Rugged athletic build, scarred forearms, squared shoulders",
-    "Wiry and compact, coiled tension, quick-footed stance",
-    "Weathered muscular frame, calm imposing presence",
-  ],
-  Neutral: [
-    "Lean and angular, poised quiet bearing",
-    "Athletic and wiry, alert balanced stance",
-    "Slender with sharp shoulders and calm stillness",
-    "Compact and agile, steady watchful posture",
-  ],
+const AGE_RANGES_BY_GROUP: Record<RandomAgeGroup, readonly string[]> = {
+  child: ["8 years old", "9 years old", "10 years old", "11 years old"],
+  teen: ["14 years old", "15 years old", "16 years old", "17 years old"],
+  adult: ["Early 20s", "Late 20s", "Early 30s", "Late 30s", "Mid-40s", "Early 50s"],
+  elder: ["Mid-60s", "Early 70s", "Late 70s", "Early 80s"],
 };
 
-const FACES_BY_GENDER: Record<HumanGenderBucket, readonly string[]> = {
-  Female: [
-    "Sharp ocean-blue eyes, weathered cheekbones, guarded expression",
-    "Warm amber eyes, faint scar cutting through one eyebrow, wry composure",
-    "Deep-set dark eyes, freckles across nose bridge, intense watchful gaze",
-    "Cool grey-green eyes, sculpted jawline, tired determination",
-    "Expressive hazel eyes, sun-creased corners, quiet unspoken resolve",
-  ],
-  Male: [
-    "Weathered square jaw, deep-set slate-grey eyes, faint scar across cheekbone",
-    "Sharp hazel eyes, heavy brow, sun-lined face with steady guarded gaze",
-    "Angular nose, piercing dark eyes, stubbled jawline, calm calculating expression",
-    "Warm brown eyes, crooked half-smile, windburned cheeks and tired grit",
-    "Cool steel-blue eyes, cleft chin, hardened resolute expression",
-  ],
-  Neutral: [
-    "Cool grey-green eyes, strong angular jaw, tired determination",
-    "Piercing dark eyes, high cheekbones, calm calculating expression",
-    "Warm amber eyes, faint eyebrow scar, quiet unspoken resolve",
-  ],
+const BUILDS_BY_AGE_AND_GENDER: Record<
+  RandomAgeGroup,
+  Record<HumanGenderBucket, readonly string[]>
+> = {
+  child: {
+    Female: [
+      "Small scrappy child frame, nimble posture, oversized rolled-up sleeves",
+      "Slight agile kid build, alert curious stance, quick on her feet",
+      "Compact sturdy child frame, earnest shoulders-back posture",
+    ],
+    Male: [
+      "Small scrappy boy frame, nimble posture, oversized rolled-up sleeves",
+      "Slight energetic kid build, alert restless stance, dirt-smudged knees",
+      "Compact sturdy child frame, earnest squared-up stance",
+    ],
+    Neutral: [
+      "Small scrappy child frame, nimble curious posture, oversized sleeves",
+      "Slight agile kid build, bright alert stance",
+    ],
+  },
+  teen: {
+    Female: [
+      "Lanky growing teenager frame, agile restless stance, lean shoulders",
+      "Compact athletic teen build, coiled defiant posture",
+      "Slender tall teenager, watchful guarded bearing",
+    ],
+    Male: [
+      "Lanky growing teenage boy frame, wiry arms, restless alert stance",
+      "Lean athletic teen build, broad-starting shoulders, guarded posture",
+      "Compact nimble teenager, quick-footed coiled stance",
+    ],
+    Neutral: [
+      "Lanky growing teenager frame, lean athletic shoulders, guarded posture",
+      "Agile wiry teen build, watchful upright bearing",
+    ],
+  },
+  adult: {
+    Female: [
+      "Athletic and wiry, alert coiled posture",
+      "Lean and tall, quiet deliberate bearing",
+      "Compact and agile, poised on the balls of her feet",
+      "Slender with strong shoulders and steady upright posture",
+      "Weathered and sinewy, scarred hands, calm stillness",
+    ],
+    Male: [
+      "Broad-shouldered and sturdy, grounded heavy stance",
+      "Tall and lean, weathered angular frame, watchful posture",
+      "Rugged athletic build, scarred forearms, squared shoulders",
+      "Wiry and compact, coiled tension, quick-footed stance",
+      "Weathered muscular frame, calm imposing presence",
+    ],
+    Neutral: [
+      "Lean and angular, poised quiet bearing",
+      "Athletic and wiry, alert balanced stance",
+      "Slender with sharp shoulders and calm stillness",
+      "Compact and agile, steady watchful posture",
+    ],
+  },
+  elder: {
+    Female: [
+      "Weathered slender elder frame, dignified upright posture, gnarled capable hands",
+      "Compact seasoned elder woman, slight hardened stoop, unshakable calm bearing",
+      "Tall sinewy elder frame, quiet commanding stillness and weathered strength",
+    ],
+    Male: [
+      "Broad weathered elder man, slight time-worn stoop, heavy calloused hands",
+      "Lean grizzled elder frame, upright disciplined bearing, quiet authority",
+      "Sturdy seasoned veteran build, weathered shoulders, calm grounded stance",
+    ],
+    Neutral: [
+      "Weathered lean elder frame, calm dignified stillness, scarred hands",
+      "Seasoned upright elder posture, quiet commanding presence",
+    ],
+  },
 };
 
-const HAIR_BY_GENDER: Record<HumanGenderBucket, readonly string[]> = {
-  Female: [
-    "Dark auburn hair tied back in a messy utilitarian braid with loose strands",
-    "Shoulder-length sun-faded chestnut hair tucked behind one ear",
-    "Cropped dark wavy bob with a subtle silver streak at the temple",
-    "Long windswept black hair pulled into a low weathered knot",
-    "Tousled honey-brown hair secured with a worn cloth headband",
-  ],
-  Male: [
-    "Damp windswept dark brown hair and short trimmed stubble",
-    "Close-cropped salt-and-pepper hair with weathered temples and short beard",
-    "Shaggy charcoal hair pushed back from a lined forehead",
-    "Tied-back dark chestnut hair with a rugged short beard",
-    "Sun-bleached sandy hair cut uneven and practical, light jaw stubble",
-  ],
-  Neutral: [
-    "Tousled asymmetric dark undercut with stray wisps",
-    "Wavy copper-brown chin-length hair tucked behind both ears",
-    "Short cropped silver-ash curls, practical and low-maintenance",
-    "Shoulder-length windswept obsidian hair tied half-up",
-  ],
+const FACES_BY_AGE_AND_GENDER: Record<
+  RandomAgeGroup,
+  Record<HumanGenderBucket, readonly string[]>
+> = {
+  child: {
+    Female: [
+      "Bright wide hazel eyes, freckles across nose bridge, earnest fearless expression",
+      "Big dark watchful eyes, slight smudge on cheek, determined chin",
+      "Clear blue-grey eyes, bandaged scrape on nose, sharp curious gaze",
+    ],
+    Male: [
+      "Bright wide amber eyes, freckles across cheeks, scrappy determined grin",
+      "Big dark watchful eyes, dusty smudge on cheek, stubborn focused expression",
+      "Clear blue-grey eyes, small scraped chin, alert curious gaze",
+    ],
+    Neutral: [
+      "Bright wide eyes, freckles across nose, earnest curious expression",
+      "Watchful dark eyes, windburned cheeks, quiet determined gaze",
+    ],
+  },
+  teen: {
+    Female: [
+      "Sharp green-grey eyes, faint freckles, guarded defiant expression",
+      "Expressive dark eyes, angular youthful jaw, quiet fierce resolve",
+      "Warm amber eyes, slight brow scar, restless watchful gaze",
+    ],
+    Male: [
+      "Sharp slate-blue eyes, lean youthful jawline, guarded defiant expression",
+      "Deep-set brown eyes, windburned cheeks, stubborn earnest resolve",
+      "Bright hazel eyes, faint scar near temple, restless watchful gaze",
+    ],
+    Neutral: [
+      "Sharp grey-green eyes, youthful angular features, guarded expression",
+      "Expressive dark eyes, faint freckles, intense quiet determination",
+    ],
+  },
+  adult: {
+    Female: [
+      "Sharp ocean-blue eyes, weathered cheekbones, guarded expression",
+      "Warm amber eyes, faint scar cutting through one eyebrow, wry composure",
+      "Deep-set dark eyes, freckles across nose bridge, intense watchful gaze",
+      "Cool grey-green eyes, sculpted jawline, tired determination",
+      "Expressive hazel eyes, sun-creased corners, quiet unspoken resolve",
+    ],
+    Male: [
+      "Weathered square jaw, deep-set slate-grey eyes, faint scar across cheekbone",
+      "Sharp hazel eyes, heavy brow, sun-lined face with steady guarded gaze",
+      "Angular nose, piercing dark eyes, stubbled jawline, calm calculating expression",
+      "Warm brown eyes, crooked half-smile, windburned cheeks and tired grit",
+      "Cool steel-blue eyes, cleft chin, hardened resolute expression",
+    ],
+    Neutral: [
+      "Cool grey-green eyes, strong angular jaw, tired determination",
+      "Piercing dark eyes, high cheekbones, calm calculating expression",
+      "Warm amber eyes, faint eyebrow scar, quiet unspoken resolve",
+    ],
+  },
+  elder: {
+    Female: [
+      "Deeply lined sun-weathered face, piercing pale-blue eyes, silver eyebrows, calm wisdom",
+      "Warm crinkled dark eyes, high weathered cheekbones, faint old scar, serene authority",
+      "Sharp grey-green eyes beneath silver brows, resolute etched expression",
+    ],
+    Male: [
+      "Deeply weathered lined face, heavy silver brows, piercing steel-grey eyes, stoic grit",
+      "Sun-creased crow's feet, warm knowing amber eyes, battle-scarred cheekbone",
+      "Angular weathered elder face, sunken watchful dark eyes, quiet hard-won calm",
+    ],
+    Neutral: [
+      "Deeply lined weathered face, sharp knowing eyes, serene resolute expression",
+      "Sun-weathered cheekbones, pale watchful eyes, quiet unshakable calm",
+    ],
+  },
 };
+
+const HAIR_BY_AGE_AND_GENDER: Record<
+  RandomAgeGroup,
+  Record<HumanGenderBucket, readonly string[]>
+> = {
+  child: {
+    Female: [
+      "Messy chestnut braids with stray windswept wisps",
+      "Tangled shoulder-length dark hair held back with a scrap cloth tie",
+      "Unruly auburn curls tucked behind both ears",
+    ],
+    Male: [
+      "Unruly shaggy brown hair with a stubborn cowlick",
+      "Cropped tousled sandy hair cut uneven and practical",
+      "Messy dark curls falling just above his eyebrows",
+    ],
+    Neutral: [
+      "Tousled shaggy dark hair with stray wisps",
+      "Cropped messy chestnut curls, practical and unkempt",
+    ],
+  },
+  teen: {
+    Female: [
+      "Messy dark auburn ponytail with loose face-framing strands",
+      "Chin-length windswept black hair tucked behind one ear",
+      "Wavy honey-brown hair pulled half-up with a worn leather cord",
+    ],
+    Male: [
+      "Windswept medium-length dark brown hair pushed back from his forehead",
+      "Shaggy charcoal hair with uneven layered edges",
+      "Cropped wavy sandy-brown hair, practical and low-maintenance",
+    ],
+    Neutral: [
+      "Tousled asymmetric dark undercut with stray wisps",
+      "Wavy copper-brown chin-length hair tucked behind both ears",
+    ],
+  },
+  adult: {
+    Female: [
+      "Dark auburn hair tied back in a messy utilitarian braid with loose strands",
+      "Shoulder-length sun-faded chestnut hair tucked behind one ear",
+      "Cropped dark wavy bob with a subtle silver streak at the temple",
+      "Long windswept black hair pulled into a low weathered knot",
+      "Tousled honey-brown hair secured with a worn cloth headband",
+    ],
+    Male: [
+      "Damp windswept dark brown hair and short trimmed stubble",
+      "Close-cropped salt-and-pepper hair with weathered temples and short beard",
+      "Shaggy charcoal hair pushed back from a lined forehead",
+      "Tied-back dark chestnut hair with a rugged short beard",
+      "Sun-bleached sandy hair cut uneven and practical, light jaw stubble",
+    ],
+    Neutral: [
+      "Tousled asymmetric dark undercut with stray wisps",
+      "Wavy copper-brown chin-length hair tucked behind both ears",
+      "Short cropped silver-ash curls, practical and low-maintenance",
+      "Shoulder-length windswept obsidian hair tied half-up",
+    ],
+  },
+  elder: {
+    Female: [
+      "Long silver-white hair woven into a thick weathered braid over one shoulder",
+      "Cropped iron-grey and white hair framing a deeply lined face",
+      "Swept-back snow-white hair pinned neatly in a worn low bun with loose wisps",
+    ],
+    Male: [
+      "Thinning silver-white hair swept back and a trimmed weathered white beard",
+      "Close-cropped iron-grey hair with a rugged salt-and-pepper beard and mustache",
+      "Long tied-back grey hair and a seasoned grizzled full beard",
+    ],
+    Neutral: [
+      "Cropped silver-white hair with weathered wisps",
+      "Shoulder-length iron-grey hair tied back neatly",
+    ],
+  },
+};
+
+function adaptCreatureForAge(
+  chosen: CreatureBlueprint,
+  ageGroup: RandomAgeGroup,
+): { ageRange: string; buildAndHeight: string; distinctiveDetails: string } {
+  if (ageGroup === "child") {
+    return {
+      ageRange: "Young juvenile / hatchling (small youthful scale)",
+      buildAndHeight: `Small, agile juvenile version of this creature — ${chosen.buildAndHeight.toLowerCase()}`,
+      distinctiveDetails: `Slightly oversized eyes and limbs, developing markings, ${chosen.distinctiveDetails.toLowerCase()}`,
+    };
+  }
+  if (ageGroup === "teen") {
+    return {
+      ageRange: "Sub-adult / adolescent (lean growing scale)",
+      buildAndHeight: `Lean, lanky adolescent stage — ${chosen.buildAndHeight.toLowerCase()}`,
+      distinctiveDetails: `Freshly emerging crests/plates, restless agile energy, ${chosen.distinctiveDetails.toLowerCase()}`,
+    };
+  }
+  if (ageGroup === "elder") {
+    return {
+      ageRange: "Ancient scarred elder (massive battle-worn alpha)",
+      buildAndHeight: `Towering, heavy ancient elder specimen — ${chosen.buildAndHeight.toLowerCase()}`,
+      distinctiveDetails: `Silvered weathered hide, deep old battle scars, cracked ancient horns/plates, ${chosen.distinctiveDetails.toLowerCase()}`,
+    };
+  }
+  return {
+    ageRange: chosen.ageRange,
+    buildAndHeight: chosen.buildAndHeight,
+    distinctiveDetails: chosen.distinctiveDetails,
+  };
+}
 
 interface CreatureBlueprint {
   name: string;
@@ -730,20 +929,22 @@ export function generateRandomLookSpec(
   currentSpec: CharacterLookSpec,
   gender: string,
   world?: StoryWorld | null,
+  ageGroup: RandomAgeGroup = "adult",
 ): CharacterLookSpec {
   const preset = WORLD_PRESETS[world?.settingPreset ?? "custom"] ?? WORLD_PRESETS.custom;
 
   if (isCreatureGender(gender)) {
     const creatures = getWorldCreatures(world);
     const chosen = pickDifferent(creatures, (c) => c.buildAndHeight === currentSpec.buildAndHeight);
+    const adapted = adaptCreatureForAge(chosen, ageGroup);
     return {
       ...currentSpec,
-      ageRange: chosen.ageRange,
-      buildAndHeight: chosen.buildAndHeight,
+      ageRange: adapted.ageRange,
+      buildAndHeight: adapted.buildAndHeight,
       faceAndFeatures: chosen.faceAndFeatures,
       hair: chosen.hair,
       clothingStyle: chosen.clothingStyle,
-      distinctiveDetails: chosen.distinctiveDetails,
+      distinctiveDetails: adapted.distinctiveDetails,
       lightingMood: pick(preset.curatedLighting),
       extraPrompt: "",
       worldConflictOverride: "",
@@ -757,13 +958,21 @@ export function generateRandomLookSpec(
         ? "Male"
         : "Neutral";
 
+  const baseWardrobe = pick(preset.curatedWardrobe);
+  const clothingStyle =
+    ageGroup === "child"
+      ? `Child-sized practical ${baseWardrobe.charAt(0).toLowerCase()}${baseWardrobe.slice(1)} with slightly oversized sleeves`
+      : ageGroup === "elder"
+        ? `Well-worn, mended ${baseWardrobe.charAt(0).toLowerCase()}${baseWardrobe.slice(1)}`
+        : baseWardrobe;
+
   return {
     ...currentSpec,
-    ageRange: pick(AGE_RANGES),
-    buildAndHeight: pick(BUILDS_BY_GENDER[gKey]),
-    faceAndFeatures: pick(FACES_BY_GENDER[gKey]),
-    hair: pick(HAIR_BY_GENDER[gKey]),
-    clothingStyle: pick(preset.curatedWardrobe),
+    ageRange: pick(AGE_RANGES_BY_GROUP[ageGroup]),
+    buildAndHeight: pick(BUILDS_BY_AGE_AND_GENDER[ageGroup][gKey]),
+    faceAndFeatures: pick(FACES_BY_AGE_AND_GENDER[ageGroup][gKey]),
+    hair: pick(HAIR_BY_AGE_AND_GENDER[ageGroup][gKey]),
+    clothingStyle,
     distinctiveDetails: pick(preset.curatedProps),
     lightingMood: pick(preset.curatedLighting),
     extraPrompt: "",
@@ -775,6 +984,7 @@ export function generateRandomCharacterPatch(
   current: CharacterProfile,
   world?: StoryWorld | null,
   target?: RandomRollTarget,
+  ageGroup: RandomAgeGroup = "adult",
 ): Partial<CharacterProfile> {
   const preset = WORLD_PRESETS[world?.settingPreset ?? "custom"] ?? WORLD_PRESETS.custom;
   const resolvedTarget: RandomRollTarget =
@@ -800,14 +1010,15 @@ export function generateRandomCharacterPatch(
   if (resolvedTarget === "creature") {
     const creatures = getWorldCreatures(world);
     const chosen = pickDifferent(creatures, (c) => c.name === current.name);
+    const adapted = adaptCreatureForAge(chosen, ageGroup);
     const lookSpec: CharacterLookSpec = {
       ...current.lookSpec,
-      ageRange: chosen.ageRange,
-      buildAndHeight: chosen.buildAndHeight,
+      ageRange: adapted.ageRange,
+      buildAndHeight: adapted.buildAndHeight,
       faceAndFeatures: chosen.faceAndFeatures,
       hair: chosen.hair,
       clothingStyle: chosen.clothingStyle,
-      distinctiveDetails: chosen.distinctiveDetails,
+      distinctiveDetails: adapted.distinctiveDetails,
       lightingMood: pick(preset.curatedLighting),
       extraPrompt: "",
       worldConflictOverride: "",
@@ -833,8 +1044,8 @@ export function generateRandomCharacterPatch(
   );
   const surname = pick(SURNAMES);
   const archetype = pick(ARCHETYPE_PRESETS);
-  const role = pick(ROLES);
-  const lookSpec = generateRandomLookSpec(current.lookSpec, genderLabel, world);
+  const role = ageGroup === "elder" && Math.random() < 0.45 ? "mentor" : pick(ROLES);
+  const lookSpec = generateRandomLookSpec(current.lookSpec, genderLabel, world, ageGroup);
 
   return {
     name: `${firstName} ${surname}`,

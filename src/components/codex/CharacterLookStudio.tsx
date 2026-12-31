@@ -49,6 +49,8 @@ import {
   generateRandomCharacterPatch,
   generateRandomLookSpec,
   isCreatureGender,
+  RANDOM_AGE_GROUP_OPTIONS,
+  type RandomAgeGroup,
   type RandomRollTarget,
 } from "@/lib/random-character";
 import {
@@ -89,6 +91,8 @@ interface CharacterLookStudioProps {
   onOpenApiUsage?: () => void;
   onRegisterRenderAction?: (fn: (() => void) | null) => void;
   onRenderStateChange?: (state: LookStudioRenderState) => void;
+  rollAgeGroup?: RandomAgeGroup;
+  onChangeRollAgeGroup?: (age: RandomAgeGroup) => void;
   stageOpenOnDesktop?: boolean;
 }
 
@@ -123,6 +127,8 @@ export function CharacterLookStudio({
   onOpenApiUsage,
   onRegisterRenderAction,
   onRenderStateChange,
+  rollAgeGroup = "adult",
+  onChangeRollAgeGroup,
   stageOpenOnDesktop = false,
 }: CharacterLookStudioProps) {
   const spec = useMemo(() => normalizeSpec(character.lookSpec), [character.lookSpec]);
@@ -336,13 +342,13 @@ export function CharacterLookStudio({
   }
 
   function handleRandomizeLook() {
-    const nextLook = generateRandomLookSpec(spec, character.gender ?? "", world);
+    const nextLook = generateRandomLookSpec(spec, character.gender ?? "", world, rollAgeGroup);
     onUpdateCharacter(character.id, { lookSpec: nextLook });
     setRenderMode("fresh");
   }
 
   function handleRandomizeByTarget(target: RandomRollTarget) {
-    const patch = generateRandomCharacterPatch(character, world, target);
+    const patch = generateRandomCharacterPatch(character, world, target, rollAgeGroup);
     onUpdateCharacter(character.id, patch);
     setRenderMode("fresh");
   }
@@ -1206,15 +1212,34 @@ export function CharacterLookStudio({
                   </div>
 
                   {/* World-Aware Random Roll Strip directly under Visual Rendering Style */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-500/20 bg-indigo-500/8 px-3 py-2">
-                    <div className="flex items-center gap-2 text-xs text-slate-300">
+                  <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-indigo-500/20 bg-indigo-500/8 px-3 py-1.5">
+                    <div className="flex flex-wrap items-center gap-2 text-xs text-slate-300">
                       <Dices className="h-3.5 w-3.5 text-indigo-300 shrink-0" />
-                      <span>
-                        Roll a{" "}
-                        <strong className="text-slate-100">
-                          {worldReady ? worldPreset.shortLabel : "random"}
-                        </strong>{" "}
-                        character or native creature:
+                      <div
+                        role="group"
+                        aria-label="Age group for random rolls"
+                        className="inline-flex items-center rounded-md border border-[#28344E] bg-[#0F1422] p-0.5"
+                      >
+                        {RANDOM_AGE_GROUP_OPTIONS.map((opt) => {
+                          const active = rollAgeGroup === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              onClick={() => onChangeRollAgeGroup?.(opt.id)}
+                              className={`rounded px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                                active
+                                  ? "bg-indigo-500/30 text-indigo-100"
+                                  : "text-slate-400 hover:text-slate-200"
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <span className="hidden xl:inline text-[11px] text-slate-400">
+                        {worldReady ? worldPreset.shortLabel : "Random"}:
                       </span>
                     </div>
                     <div className="flex flex-wrap items-center gap-1.5">

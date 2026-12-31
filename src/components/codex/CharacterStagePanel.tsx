@@ -29,7 +29,11 @@ import {
   LOOK_POSE_META,
 } from "@/lib/enneagram";
 import { deleteLookImage, exportTransparentPngDataUrl, loadLookImage } from "@/lib/image-store";
-import type { RandomRollTarget } from "@/lib/random-character";
+import {
+  RANDOM_AGE_GROUP_OPTIONS,
+  type RandomAgeGroup,
+  type RandomRollTarget,
+} from "@/lib/random-character";
 import type { CharacterLookSpec, CharacterLookVersion, CharacterProfile } from "@/types/story";
 
 interface CharacterStagePanelProps {
@@ -44,6 +48,8 @@ interface CharacterStagePanelProps {
     buttonLabel: string;
     imageGenPaused: boolean;
   };
+  rollAgeGroup: RandomAgeGroup;
+  onChangeRollAgeGroup: (age: RandomAgeGroup) => void;
   onToggleCollapse: () => void;
   onSelectActiveVersion: (versionId: string) => void;
   onToggleRemixVersion: (version: CharacterLookVersion) => void;
@@ -83,6 +89,8 @@ export function CharacterStagePanel({
   worldShortLabel,
   remixVersionIds,
   stageRenderStatus,
+  rollAgeGroup,
+  onChangeRollAgeGroup,
   onToggleCollapse,
   onSelectActiveVersion,
   onToggleRemixVersion,
@@ -426,6 +434,32 @@ export function CharacterStagePanel({
 
             {isOnLookTab ? (
               <div className="w-full max-w-[268px] space-y-2">
+                {/* Age Bracket Toggle: Child | Teen | Adult | Elder */}
+                <div
+                  role="group"
+                  aria-label="Random roll age bracket"
+                  className="grid grid-cols-4 gap-1 rounded-xl border border-[#222C42] bg-[#0E1320] p-1"
+                >
+                  {RANDOM_AGE_GROUP_OPTIONS.map((opt) => {
+                    const active = rollAgeGroup === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        disabled={stageRenderStatus.generating}
+                        onClick={() => onChangeRollAgeGroup(opt.id)}
+                        className={`rounded-lg py-1 text-[10px] font-semibold transition-colors ${
+                          active
+                            ? "bg-indigo-500/30 text-indigo-100 border border-indigo-400/45"
+                            : "border border-transparent text-slate-400 hover:text-slate-200"
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
+
                 <div className="grid grid-cols-2 gap-1.5">
                   <button
                     type="button"
