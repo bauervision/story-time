@@ -7,28 +7,41 @@ import {
   Download,
   Expand,
   ImagePlus,
+  Layers,
+  PawPrint,
+  RefreshCw,
   Scissors,
   Sparkles,
+  User,
 } from "lucide-react";
+import { ZoomableImage } from "@/components/codex/ZoomableImage";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { Modal } from "@/components/ui/Modal";
-import { ZoomableImage } from "@/components/codex/ZoomableImage";
 import {
   createEmptyLookSpec,
+  LOOK_ART_STYLE_META,
   LOOK_BACKGROUND_META,
   LOOK_CAMERA_VIEW_META,
   LOOK_FRAMING_META,
   LOOK_POSE_META,
 } from "@/lib/enneagram";
 import { deleteLookImage, exportTransparentPngDataUrl, loadLookImage } from "@/lib/image-store";
+import type { RandomRollTarget } from "@/lib/random-character";
 import type { CharacterLookSpec, CharacterLookVersion, CharacterProfile } from "@/types/story";
 
 interface CharacterStagePanelProps {
   character: CharacterProfile;
   collapsed: boolean;
+  isOnLookTab: boolean;
+  worldShortLabel?: string;
+  remixVersionIds: string[];
   onToggleCollapse: () => void;
   onSelectActiveVersion: (versionId: string) => void;
+  onToggleRemixVersion: (version: CharacterLookVersion) => void;
+  onLoadSpecsFromVersion: (version: CharacterLookVersion) => void;
+  onUpdateVersionMeta: (versionId: string, patch: Partial<CharacterLookVersion>) => void;
   onDeleteVersion: (version: CharacterLookVersion) => void;
+  onRandomizeCharacter: (target: RandomRollTarget) => void;
   onJumpToLookStudio: () => void;
 }
 
@@ -56,9 +69,16 @@ function sanitizeFilename(input: string): string {
 export function CharacterStagePanel({
   character,
   collapsed,
+  isOnLookTab,
+  worldShortLabel,
+  remixVersionIds,
   onToggleCollapse,
   onSelectActiveVersion,
+  onToggleRemixVersion,
+  onLoadSpecsFromVersion,
+  onUpdateVersionMeta,
   onDeleteVersion,
+  onRandomizeCharacter,
   onJumpToLookStudio,
 }: CharacterStagePanelProps) {
   const versions = useMemo(() => character.lookVersions ?? [], [character.lookVersions]);
@@ -99,10 +119,17 @@ export function CharacterStagePanel({
     ? (fullImages[activeVersion.id] ?? activeVersion.thumbnailDataUrl)
     : null;
   const activeSnap = activeVersion ? normalizeSpec(activeVersion.specSnapshot) : null;
+  const draftSpec = useMemo(() => normalizeSpec(character.lookSpec), [character.lookSpec]);
+  const draftDetailsSummary = [
+    draftSpec.ageRange,
+    draftSpec.buildAndHeight,
+    draftSpec.hair,
+    draftSpec.clothingStyle,
+  ].filter((v) => v.trim().length > 0);
   const isCutout = activeSnap?.backgroundMode !== "world_scene";
+  const activeInRemix = Boolean(activeVersion && remixVersionIds.includes(activeVersion.id));
 
-  // Only compute an alpha cutout preview when the user explicitly toggles to Alpha mode.
-  // Default Raw mode shows the untouched native HD render with zero hair/shadow extraction artifacts.
+  // Only compute an alpha cutout preview when the user explicitly toggles to Cutout mode.
   useEffect(() => {
     if (!activeVersion || !activeSrc || !isCutout || stageBackdrop !== "alpha") return;
     const cached = cutoutCache[activeVersion.id];
@@ -232,7 +259,7 @@ export function CharacterStagePanel({
               <button
                 type="button"
                 onClick={() => setLightboxOpen(true)}
-                title="Full-screen inspect"
+                title="Full-screen zoom & version details"
                 className="rounded-md p-1.5 text-slate-400 hover:bg-slate-800 hover:text-slate-100 transition-colors"
               >
                 <Expand className="h-3.5 w-3.5" />
@@ -257,7 +284,7 @@ export function CharacterStagePanel({
         </div>
       </div>
 
-      {/* Metadata Pill Strip + Stage Backdrop Toggle (when active look exists) */}
+      {/* Metadata Pill Strip + Stage Backdrop Toggle */}
       {activeSnap && (
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-1.5 border-b border-[#171E2E] bg-[#0B0F18] px-3.5 py-1.5">
           <div className="flex flex-wrap items-center gap-1">
@@ -305,7 +332,7 @@ export function CharacterStagePanel({
         </div>
       )}
 
-      {/* Full-Height Unobstructed Character Viewport (head-to-shoes visible with ZERO scrolling!) */}
+      {/* Full-Height Unobstructed Character Viewport */}
       <div
         style={
           isCutout && stageBackdrop === "alpha"
@@ -323,7 +350,7 @@ export function CharacterStagePanel({
           <button
             type="button"
             onClick={() => setLightboxOpen(true)}
-            title="Click to inspect full-size"
+            title="Click to zoom & inspect full-size"
             className="flex h-full w-full items-center justify-center rounded-xl overflow-hidden focus:outline-none group"
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -334,38 +361,138 @@ export function CharacterStagePanel({
             />
           </button>
         ) : (
-          <div className="flex h-full w-full flex-col items-center justify-center rounded-2xl border border-dashed border-[#222B3F] bg-[#0B0F18]/60 p-6 text-center space-y-3">
+          <div className="flex h-full w-full flex-col items-center justify-center rounded-2xl border border-dashed border-[#222B3F] bg-[#0B0F18]/60 p-6 text-center space-y-4">
             <div
               style={{ borderColor: `${character.color}45` }}
               className="flex h-14 w-14 items-center justify-center rounded-2xl border bg-[#111726]"
             >
               <ImagePlus className="h-6 w-6 text-slate-400" />
             </div>
-            <div className="space-y-1 max-w-[240px]">
-              <p className="text-xs font-semibold text-slate-200">Full-Height Character Stage</p>
+
+            <div className="space-y-1.5 max-w-[260px]">
+              <p className="text-xs font-semibold text-slate-100">Ready for First Render (v1.0)</p>
               <p className="text-[11px] leading-relaxed text-slate-400">
-                Your character&apos;s full-body render will stand here head-to-toe while you craft
-                their identity, Enneagram, and look.
+                {draftDetailsSummary.length > 0
+                  ? "Your current look specs are ready — click Clean Fresh Render on the right to bring them onto the stage."
+                  : "Fill in visual details on the right or roll a random character to render your first full-body look here."}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={onJumpToLookStudio}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/35 bg-sky-500/15 px-3 py-1.5 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 transition-colors"
-            >
-              <Sparkles className="h-3.5 w-3.5" />
-              Go to Look Studio
-            </button>
+
+            {/* Live Stage Readiness Pills */}
+            <div className="flex flex-wrap items-center justify-center gap-1 max-w-[280px]">
+              {character.gender && (
+                <span className="rounded-md border border-sky-400/40 bg-sky-500/15 px-2 py-0.5 text-[10px] font-semibold text-sky-200">
+                  {character.gender}
+                </span>
+              )}
+              <span className="rounded-md border border-[#242F47] bg-[#121827] px-2 py-0.5 text-[10px] text-sky-300">
+                {LOOK_ART_STYLE_META[draftSpec.artStyle].shortLabel}
+              </span>
+              <span className="rounded-md border border-[#242F47] bg-[#121827] px-2 py-0.5 text-[10px] text-slate-300">
+                {LOOK_FRAMING_META[draftSpec.framing].shortLabel}
+              </span>
+              <span className="rounded-md border border-[#242F47] bg-[#121827] px-2 py-0.5 text-[10px] text-slate-300">
+                {LOOK_CAMERA_VIEW_META[draftSpec.cameraView].shortLabel}
+              </span>
+              <span className="rounded-md border border-[#242F47] bg-[#121827] px-2 py-0.5 text-[10px] text-slate-300">
+                {LOOK_POSE_META[draftSpec.pose].shortLabel}
+              </span>
+              <span className="rounded-md border border-[#242F47] bg-[#121827] px-2 py-0.5 text-[10px] text-indigo-200">
+                {LOOK_BACKGROUND_META[draftSpec.backgroundMode].shortLabel}
+              </span>
+            </div>
+
+            {draftDetailsSummary.length > 0 && (
+              <div className="w-full max-w-[260px] rounded-xl border border-[#1E263A] bg-[#0D121E] px-3 py-2 text-left text-[11px] text-slate-300 space-y-0.5">
+                {draftDetailsSummary.slice(0, 3).map((line) => (
+                  <p key={line} className="truncate">
+                    · {line}
+                  </p>
+                ))}
+              </div>
+            )}
+
+            {isOnLookTab ? (
+              <div className="w-full max-w-[260px] space-y-1.5">
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onRandomizeCharacter("female")}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-pink-400/40 bg-pink-500/15 px-2.5 py-2 text-[11px] font-semibold text-pink-100 hover:bg-pink-500/25 transition-colors"
+                  >
+                    <User className="h-3.5 w-3.5 text-pink-300" />
+                    Random Female
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onRandomizeCharacter("male")}
+                    className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-400/40 bg-sky-500/15 px-2.5 py-2 text-[11px] font-semibold text-sky-100 hover:bg-sky-500/25 transition-colors"
+                  >
+                    <User className="h-3.5 w-3.5 text-sky-300" />
+                    Random Male
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onRandomizeCharacter("creature")}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl border border-emerald-400/40 bg-emerald-500/15 px-3 py-2 text-[11px] font-semibold text-emerald-100 hover:bg-emerald-500/25 transition-colors"
+                >
+                  <PawPrint className="h-3.5 w-3.5 text-emerald-300" />
+                  Random {worldShortLabel ? `${worldShortLabel} ` : ""}Creature
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={onJumpToLookStudio}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-sky-500/35 bg-sky-500/15 px-3.5 py-2 text-xs font-semibold text-sky-200 hover:bg-sky-500/25 transition-colors"
+              >
+                <Sparkles className="h-3.5 w-3.5" />
+                Open Look Studio
+              </button>
+            )}
           </div>
         )}
       </div>
 
-      {/* Slim Bottom Version Switcher Filmstrip */}
+      {/* Slim Bottom Version Switcher Filmstrip + Quick Remix / Load Controls */}
       {versions.length > 0 && (
-        <div className="shrink-0 border-t border-[#1A2234] bg-[#0C1019] px-3 py-2">
+        <div className="shrink-0 border-t border-[#1A2234] bg-[#0C1019] px-3 py-2 space-y-2">
+          {activeVersion && (
+            <div className="flex items-center justify-between gap-1.5">
+              <span className="font-mono text-[10px] text-slate-400">
+                {versions.length} {versions.length === 1 ? "version" : "versions"}
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => onToggleRemixVersion(activeVersion)}
+                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                    activeInRemix
+                      ? "border-sky-400/60 bg-sky-500/20 text-sky-200"
+                      : "border-indigo-500/35 bg-indigo-500/15 text-indigo-200 hover:bg-indigo-500/25"
+                  }`}
+                >
+                  <Layers className="h-2.5 w-2.5" />
+                  {activeInRemix ? "In Remix" : "+ Remix"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onLoadSpecsFromVersion(activeVersion)}
+                  title="Restore this version's look fields into Look Studio"
+                  className="inline-flex items-center gap-1 rounded-md border border-[#242E44] bg-[#131926] px-2 py-0.5 text-[10px] font-medium text-slate-300 hover:border-slate-500 hover:text-white transition-colors"
+                >
+                  <RefreshCw className="h-2.5 w-2.5" />
+                  Load Specs
+                </button>
+              </div>
+            </div>
+          )}
+
           <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
             {[...versions].reverse().map((ver) => {
               const selected = activeVersion?.id === ver.id;
+              const inRemix = remixVersionIds.includes(ver.id);
               const snap = normalizeSpec(ver.specSnapshot);
               return (
                 <button
@@ -376,7 +503,9 @@ export function CharacterStagePanel({
                   className={`relative flex h-14 w-11 shrink-0 flex-col items-center justify-center overflow-hidden rounded-lg border bg-[#070A11] transition-all ${
                     selected
                       ? "border-indigo-400 ring-1 ring-indigo-400/50"
-                      : "border-[#232D42] opacity-75 hover:opacity-100 hover:border-slate-500"
+                      : inRemix
+                        ? "border-sky-400/70"
+                        : "border-[#232D42] opacity-75 hover:opacity-100 hover:border-slate-500"
                   }`}
                 >
                   {ver.thumbnailDataUrl ? (
@@ -389,6 +518,9 @@ export function CharacterStagePanel({
                   ) : (
                     <span className="font-mono text-[9px] text-slate-500">BP</span>
                   )}
+                  {inRemix && (
+                    <span className="absolute top-0.5 right-0.5 h-2 w-2 rounded-full bg-sky-400 ring-1 ring-black" />
+                  )}
                   <span className="absolute inset-x-0 bottom-0 bg-black/80 py-0.5 text-center font-mono text-[8px] font-bold text-slate-100">
                     {ver.version}
                   </span>
@@ -399,12 +531,16 @@ export function CharacterStagePanel({
         </div>
       )}
 
-      {/* Full-Screen Lightbox Modal */}
+      {/* Full-Screen Zoom & Inspect Modal (Image + Version Notes/Lineage side-by-side) */}
       <Modal
-        open={lightboxOpen && Boolean(displayedStageSrc)}
+        open={lightboxOpen && Boolean(activeVersion)}
         onClose={() => setLightboxOpen(false)}
         title={`${character.name || "Character"} — ${activeVersion?.version ?? ""}`}
-        subtitle={activeVersion?.label || undefined}
+        subtitle={
+          activeVersion
+            ? `${activeVersion.label || "Character Render"} · ${activeVersion.model || activeVersion.source}`
+            : undefined
+        }
         size="xl"
         footer={
           activeVersion && activeSrc ? (
@@ -414,14 +550,25 @@ export function CharacterStagePanel({
                 confirmLabel="Confirm Delete"
                 onConfirm={handleDeleteActiveVersion}
               />
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    onToggleRemixVersion(activeVersion);
+                    setLightboxOpen(false);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/20 px-3 py-1.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/30"
+                >
+                  <Layers className="h-3.5 w-3.5" />
+                  {activeInRemix ? "Remove from Remix" : "+ Add to Remix"}
+                </button>
                 <button
                   type="button"
                   onClick={() => void handleExport(false)}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-[#28344E] bg-[#141B2D] px-3 py-1.5 text-xs font-medium text-slate-200 hover:border-sky-400"
                 >
                   <Download className="h-3.5 w-3.5" />
-                  Download Image
+                  Download
                 </button>
                 {isCutout && (
                   <button
@@ -438,12 +585,72 @@ export function CharacterStagePanel({
           ) : null
         }
       >
-        {displayedStageSrc && (
-          <ZoomableImage
-            src={displayedStageSrc}
-            alt={`${character.name || "Character"} full-size`}
-            className="h-[72dvh] w-full p-2"
-          />
+        {activeVersion && activeSnap && (
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-5 items-start">
+            <div className="md:col-span-7">
+              {displayedStageSrc ? (
+                <ZoomableImage
+                  src={displayedStageSrc}
+                  alt={`${character.name || "Character"} full-size`}
+                  className="h-[64dvh] w-full border border-[#232D42] p-1.5"
+                />
+              ) : (
+                <div className="flex h-[50dvh] items-center justify-center rounded-xl border border-[#232D42] bg-[#070A11] text-xs text-slate-400">
+                  Saved prompt blueprint (no image attached).
+                </div>
+              )}
+            </div>
+
+            <div className="md:col-span-5 space-y-3">
+              <div>
+                <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                  Version Label
+                </label>
+                <input
+                  type="text"
+                  value={activeVersion.label}
+                  onChange={(e) => onUpdateVersionMeta(activeVersion.id, { label: e.target.value })}
+                  className="w-full rounded-lg border border-[#242E44] bg-[#0B0F18] px-3 py-1.5 text-xs text-slate-100 focus:border-indigo-400 focus:outline-none"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                  Writer Notes ({activeVersion.version})
+                </label>
+                <textarea
+                  rows={3}
+                  value={activeVersion.notes}
+                  onChange={(e) => onUpdateVersionMeta(activeVersion.id, { notes: e.target.value })}
+                  placeholder="Note what worked in this render (face, hair, outfit, lighting)..."
+                  className="w-full resize-none rounded-lg border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+                />
+              </div>
+
+              {activeVersion.remixRefs.length > 0 && (
+                <div className="rounded-xl border border-indigo-500/25 bg-indigo-500/10 p-3 space-y-1">
+                  <div className="text-[11px] font-semibold text-indigo-300">Version Lineage</div>
+                  {activeVersion.remixRefs.map((ref) => (
+                    <p key={ref.versionId} className="text-xs text-slate-200">
+                      <span className="font-mono font-semibold text-indigo-300">
+                        {ref.versionLabel}
+                      </span>{" "}
+                      — {ref.takeWhat}
+                    </p>
+                  ))}
+                </div>
+              )}
+
+              <div>
+                <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                  Prompt Snapshot
+                </label>
+                <pre className="max-h-40 overflow-y-auto whitespace-pre-wrap rounded-xl border border-[#1E263A] bg-[#090C14] p-2.5 font-mono text-[10px] leading-relaxed text-slate-300">
+                  {activeVersion.promptUsed}
+                </pre>
+              </div>
+            </div>
+          </div>
         )}
       </Modal>
     </aside>

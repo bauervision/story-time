@@ -34,13 +34,7 @@ export const ARCHETYPE_PRESETS = [
   "Everyperson",
 ] as const;
 
-export const GENDER_OPTIONS = [
-  "Female",
-  "Male",
-  "Non-binary",
-  "Androgynous",
-  "Genderfluid",
-] as const;
+export const GENDER_OPTIONS = ["Female", "Male", "Creature", "Non-binary", "Androgynous"] as const;
 
 export const REMIX_ELEMENT_PRESETS = [
   "Face & eyes",

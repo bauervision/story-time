@@ -558,6 +558,16 @@ export function buildCharacterLookPrompt(params: {
   const enneaDef = character.enneagram?.type ? ENNEAGRAM_TYPES[character.enneagram.type] : null;
   const roleLabel = CHARACTER_ROLE_LABELS[character.role] ?? character.role;
   const worldSummary = formatWorldSummaryForPrompt(world);
+  const genderLower = (character.gender ?? "").trim().toLowerCase();
+  const isCreature =
+    genderLower === "creature" ||
+    genderLower.includes("creature") ||
+    genderLower.includes("beast") ||
+    genderLower.includes("monster") ||
+    genderLower.includes("alien") ||
+    genderLower.includes("automaton") ||
+    genderLower.includes("construct") ||
+    genderLower.includes("spirit");
   const isModelingSheet =
     spec.pose === "t_pose" ||
     spec.pose === "a_pose" ||
@@ -565,12 +575,24 @@ export function buildCharacterLookPrompt(params: {
     spec.cameraView === "side_right" ||
     spec.cameraView === "back";
 
+  const posePrompt =
+    isCreature && (spec.pose === "t_pose" || spec.pose === "a_pose")
+      ? "Neutral, symmetrical 3D-modeling reference stance appropriate to this creature's anatomy so every limb, wing, tail, and body proportion is clearly visible and unobstructed"
+      : poseMeta.promptCue;
+
+  const framingPrompt =
+    isCreature && spec.framing === "full_body"
+      ? "Full-body creature design shot showing the ENTIRE creature from head/horns/wings to paws/claws/feet and tail tip with comfortable breathing room above and below — never crop the head, tail, wings, or feet"
+      : framingMeta.promptCue;
+
   const lines: string[] = [
-    `Create a single-character concept art sheet image for fiction writing & character design (STRICTLY ONE single figure, no text labels, no watermarks, no split panels, no grid lines, no frames).`,
-    `Framing & Camera: ${framingMeta.promptCue}. ${viewMeta.promptCue}.`,
-    `Pose: ${poseMeta.promptCue}.`,
+    isCreature
+      ? `Create a single-creature concept art sheet image for fiction writing & creature design (STRICTLY ONE single non-human creature/entity, no human handlers, no text labels, no watermarks, no split panels, no grid lines, no frames).`
+      : `Create a single-character concept art sheet image for fiction writing & character design (STRICTLY ONE single figure, no text labels, no watermarks, no split panels, no grid lines, no frames).`,
+    `Framing & Camera: ${framingPrompt}. ${viewMeta.promptCue}.`,
+    `Pose: ${posePrompt}.`,
     `Background: ${bgMeta.promptCue}.`,
-    `Visual Style: ${styleMeta.promptCue}.${isModelingSheet ? " Keep proportions anatomically consistent, evenly lit, and clean for 3D character modeling reference." : ""}`,
+    `Visual Style: ${styleMeta.promptCue}.${isModelingSheet ? " Keep proportions anatomically consistent, evenly lit, and clean for 3D modeling reference." : ""}`,
   ];
 
   if (baseVersionLabel && editInstruction?.trim()) {
@@ -598,24 +620,34 @@ export function buildCharacterLookPrompt(params: {
   }
 
   lines.push(
-    `Character identity: ${character.name || "Unnamed character"}, ${character.gender ? `${character.gender}, ` : ""}${roleLabel}${character.archetype ? ` — ${character.archetype}` : ""}.`,
+    isCreature
+      ? `Subject identity (NON-HUMAN CREATURE): ${character.name || "Unnamed creature"}, ${character.gender || "Creature"}, ${roleLabel}${character.archetype ? ` — ${character.archetype}` : ""}. Depict strictly as a believable creature native to this world — NOT a human in a costume.`
+      : `Character identity: ${character.name || "Unnamed character"}, ${character.gender ? `Gender: ${character.gender} (depict clearly as ${character.gender}), ` : ""}${roleLabel}${character.archetype ? ` — ${character.archetype}` : ""}.`,
   );
 
-  if (enneaDef) {
+  if (enneaDef && !isCreature) {
     const wingLabel = character.enneagram.wing
       ? `${enneaDef.number}w${character.enneagram.wing}`
       : `Type ${enneaDef.number}`;
     lines.push(
       `Psychological expression (Enneagram ${wingLabel} — ${enneaDef.name}): convey ${enneaDef.visualDemeanor}; subtle inner drive: ${enneaDef.coreMotivation}`,
     );
+  } else if (enneaDef && isCreature) {
+    lines.push(`Creature temperament & behavioral aura: ${enneaDef.visualDemeanor}.`);
   }
 
   const physicalParts = [
-    spec.ageRange ? `Age: ${spec.ageRange}` : "",
-    spec.buildAndHeight ? `Build & posture: ${spec.buildAndHeight}` : "",
-    spec.faceAndFeatures ? `Face & features: ${spec.faceAndFeatures}` : "",
-    spec.hair ? `Hair: ${spec.hair}` : "",
-    spec.clothingStyle ? `Wardrobe: ${spec.clothingStyle}` : "",
+    spec.ageRange ? `${isCreature ? "Scale / life stage" : "Age"}: ${spec.ageRange}` : "",
+    spec.buildAndHeight
+      ? `${isCreature ? "Anatomy & silhouette" : "Build & posture"}: ${spec.buildAndHeight}`
+      : "",
+    spec.faceAndFeatures
+      ? `${isCreature ? "Head, eyes & sensory features" : "Face & features"}: ${spec.faceAndFeatures}`
+      : "",
+    spec.hair ? `${isCreature ? "Hide, scales, fur, or carapace" : "Hair"}: ${spec.hair}` : "",
+    spec.clothingStyle
+      ? `${isCreature ? "Natural armor, harness, or markings" : "Wardrobe"}: ${spec.clothingStyle}`
+      : "",
     spec.distinctiveDetails ? `Distinctive details/props: ${spec.distinctiveDetails}` : "",
     spec.backgroundMode === "world_scene" && spec.lightingMood
       ? `Lighting & atmosphere: ${spec.lightingMood}`

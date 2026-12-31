@@ -10,6 +10,7 @@ out/
 .env
 .env.local
 .env.*.local
+.story-time-usage.json
 
 # Logs and caches
 *.log

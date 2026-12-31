@@ -1,5 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { extractGeminiUsage, type ApiUsageEvent } from "@/lib/api-usage";
+import { appendServerUsageEvent, computeKeyFingerprint } from "@/lib/api-usage-server";
 import { buildCharacterLookPrompt } from "@/lib/enneagram";
 import type {
   CharacterRole,
@@ -116,6 +119,7 @@ const lookRequestSchema = z.object({
     worldConflictOverride: z.string().max(600).optional().default(""),
   }),
   editInstruction: z.string().max(1000).optional().default(""),
+  operationLabel: z.string().max(120).optional().default(""),
   baseReference: z
     .object({
       versionId: z.string().max(80),
@@ -229,6 +233,7 @@ export async function POST(request: Request) {
     spec,
     remixRefs,
     editInstruction,
+    operationLabel,
     baseReference,
   } = parsed.data;
   const normalizedWorld: StoryWorld | null = world
@@ -336,6 +341,19 @@ export async function POST(request: Request) {
   const needsWideTposeFrame =
     spec.pose === "t_pose" && (spec.cameraView === "front" || spec.cameraView === "back");
   const aspectRatio = needsWideTposeFrame ? "1:1" : spec.framing === "full_body" ? "9:16" : "3:4";
+  const referenceImagesCount =
+    (baseReference?.imageDataUrl ? 1 : 0) + remixRefs.filter((r) => Boolean(r.imageDataUrl)).length;
+  const resolvedOperation =
+    operationLabel.trim() ||
+    (editInstruction.trim()
+      ? "Direct Update"
+      : baseReference?.imageDataUrl
+        ? `Turnaround (${spec.cameraView})`
+        : remixRefs.length > 0
+          ? `Remix (${remixRefs.length} refs)`
+          : `Clean Fresh (${spec.cameraView})`);
+  const keyFingerprint = computeKeyFingerprint(apiKey);
+  const startedAt = Date.now();
 
   try {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
@@ -356,13 +374,41 @@ export async function POST(request: Request) {
       }),
     });
 
+    const durationMs = Math.max(1, Date.now() - startedAt);
+
     if (!response.ok) {
       const errorText = await response.text().catch(() => "");
+      const usageEvent: ApiUsageEvent = {
+        id: `usage-${randomUUID().slice(0, 12)}`,
+        timestamp: new Date().toISOString(),
+        endpoint: "character-look",
+        operation: resolvedOperation,
+        model,
+        keyFingerprint,
+        status: "error",
+        httpStatus: response.status,
+        durationMs,
+        characterName: character.name,
+        storyTitle,
+        aspectRatio,
+        referenceImages: referenceImagesCount,
+        promptTokens: 0,
+        outputTextTokens: 0,
+        outputImageTokens: 0,
+        thinkingTokens: 0,
+        totalTokens: 0,
+        imagesGenerated: 0,
+        estimatedCostUsd: 0,
+        costSource: "exact_tokens",
+        errorMessage: `HTTP ${response.status}`,
+      };
+      await appendServerUsageEvent(usageEvent);
       return NextResponse.json(
         {
           error: `Gemini Image API returned ${response.status}. Verify GEMINI_API_KEY and GEMINI_IMAGE_MODEL (${model}) in .env.local.`,
           detail: errorText.slice(0, 320),
           promptUsed,
+          usageEvent,
         },
         { status: 502 },
       );
@@ -370,6 +416,34 @@ export async function POST(request: Request) {
 
     const payload: unknown = await response.json();
     const { imageDataUrl, modelNote } = extractImageAndText(payload);
+    const usage = extractGeminiUsage(payload, model, imageDataUrl ? 1 : 0);
+
+    const usageEvent: ApiUsageEvent = {
+      id: `usage-${randomUUID().slice(0, 12)}`,
+      timestamp: new Date().toISOString(),
+      endpoint: "character-look",
+      operation: resolvedOperation,
+      model,
+      keyFingerprint,
+      status: imageDataUrl ? "ok" : "error",
+      httpStatus: response.status,
+      durationMs,
+      characterName: character.name,
+      storyTitle,
+      aspectRatio,
+      referenceImages: referenceImagesCount,
+      promptTokens: usage.promptTokens,
+      outputTextTokens: usage.outputTextTokens,
+      outputImageTokens: usage.outputImageTokens,
+      thinkingTokens: usage.thinkingTokens,
+      totalTokens: usage.totalTokens,
+      imagesGenerated: imageDataUrl ? 1 : 0,
+      estimatedCostUsd: usage.estimatedCostUsd,
+      costSource: usage.costSource,
+      errorMessage: imageDataUrl ? undefined : "No image returned",
+    };
+    await appendServerUsageEvent(usageEvent);
+
     if (!imageDataUrl) {
       return NextResponse.json(
         {
@@ -377,6 +451,7 @@ export async function POST(request: Request) {
             modelNote ||
             "Gemini responded without an image. Try softening the description or checking GEMINI_IMAGE_MODEL.",
           promptUsed,
+          usageEvent,
         },
         { status: 502 },
       );
@@ -387,10 +462,36 @@ export async function POST(request: Request) {
       promptUsed,
       model,
       modelNote,
+      usageEvent,
     });
   } catch {
+    const usageEvent: ApiUsageEvent = {
+      id: `usage-${randomUUID().slice(0, 12)}`,
+      timestamp: new Date().toISOString(),
+      endpoint: "character-look",
+      operation: resolvedOperation,
+      model,
+      keyFingerprint,
+      status: "error",
+      httpStatus: 0,
+      durationMs: Math.max(1, Date.now() - startedAt),
+      characterName: character.name,
+      storyTitle,
+      aspectRatio,
+      referenceImages: referenceImagesCount,
+      promptTokens: 0,
+      outputTextTokens: 0,
+      outputImageTokens: 0,
+      thinkingTokens: 0,
+      totalTokens: 0,
+      imagesGenerated: 0,
+      estimatedCostUsd: 0,
+      costSource: "exact_tokens",
+      errorMessage: "Network error",
+    };
+    await appendServerUsageEvent(usageEvent);
     return NextResponse.json(
-      { error: "Could not reach Gemini Image API from the server.", promptUsed },
+      { error: "Could not reach Gemini Image API from the server.", promptUsed, usageEvent },
       { status: 502 },
     );
   }

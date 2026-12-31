@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Activity,
   BookOpen,
   ChevronDown,
   Cloud,
@@ -28,10 +29,13 @@ import { CharacterCheckView } from "@/components/check/CharacterCheckView";
 import { CharacterCodexView } from "@/components/codex/CharacterCodexView";
 import { PlotFlowView } from "@/components/flow/PlotFlowView";
 import { LandingPage, type OnboardingStartPayload } from "@/components/onboarding/LandingPage";
+import { ApiUsageModal } from "@/components/usage/ApiUsageModal";
 import { WorldDesignerView } from "@/components/world/WorldDesignerView";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { Modal } from "@/components/ui/Modal";
+import { useApiUsage } from "@/hooks/useApiUsage";
 import { usePwaStatus } from "@/hooks/usePwaStatus";
+import { formatCompactUsd, scanPriorWorkspaceRenders } from "@/lib/api-usage";
 import { CHARACTER_COLORS } from "@/lib/constants";
 import { createEmptyEnneagram, createEmptyLookSpec } from "@/lib/enneagram";
 import { createEmptyWorld, isWorldConfigured, WORLD_PRESETS } from "@/lib/world";
@@ -89,8 +93,9 @@ export function StoryWorkspace() {
   const [syncState, setSyncState] = useState<CloudSyncState>("local");
   const [syncError, setSyncError] = useState<string | null>(null);
 
-  // PWA lifecycle state
+  // PWA & API Usage lifecycle state
   const pwa = usePwaStatus();
+  const apiUsage = useApiUsage();
 
   // Header popover & modals
   const [storyMenuOpen, setStoryMenuOpen] = useState(false);
@@ -99,6 +104,7 @@ export function StoryWorkspace() {
   const [importModalOpen, setImportModalOpen] = useState(false);
   const [accountModalOpen, setAccountModalOpen] = useState(false);
   const [installModalOpen, setInstallModalOpen] = useState(false);
+  const [apiUsageModalOpen, setApiUsageModalOpen] = useState(false);
 
   // Modal form states
   const [draftTitle, setDraftTitle] = useState("");
@@ -242,6 +248,23 @@ export function StoryWorkspace() {
     () => activeStory.nodes.reduce((sum, node) => sum + countWords(node.content), 0),
     [activeStory.nodes],
   );
+
+  const apiUsageSummary = useMemo(() => {
+    const trackedCost = apiUsage.events.reduce(
+      (sum, ev) => sum + (Number.isFinite(ev.estimatedCostUsd) ? ev.estimatedCostUsd : 0),
+      0,
+    );
+    const prior = scanPriorWorkspaceRenders(workspace.stories, apiUsage.events);
+    const totalCost = trackedCost + prior.estimatedCostUsd;
+    const totalHits = apiUsage.events.length + prior.untrackedRenderCount;
+    const budgetPct = Math.min(100, Math.round((totalCost / apiUsage.prefs.budgetCapUsd) * 100));
+    return {
+      totalCost,
+      totalHits,
+      overBudget: totalCost >= apiUsage.prefs.budgetCapUsd,
+      nearBudget: budgetPct >= 75,
+    };
+  }, [apiUsage.events, apiUsage.prefs.budgetCapUsd, workspace.stories]);
 
   const scheduleCloudStorySave = useCallback(
     (story: StoryProject) => {
@@ -1311,6 +1334,41 @@ export function StoryWorkspace() {
 
           <button
             type="button"
+            onClick={() => {
+              apiUsage.refresh();
+              setApiUsageModalOpen(true);
+            }}
+            title="Inspect Gemini API usage, token counts, and estimated cost"
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors ${
+              apiUsage.prefs.imageGenPaused
+                ? "border-amber-500/45 bg-amber-500/15 text-amber-200 hover:bg-amber-500/20"
+                : apiUsageSummary.overBudget
+                  ? "border-rose-500/45 bg-rose-500/15 text-rose-200 hover:bg-rose-500/20"
+                  : apiUsageSummary.nearBudget
+                    ? "border-amber-500/40 bg-amber-500/10 text-amber-200 hover:bg-amber-500/15"
+                    : "border-[#242E44] bg-[#121724] text-slate-200 hover:border-indigo-400/60"
+            }`}
+          >
+            <Activity
+              className={`h-3.5 w-3.5 ${
+                apiUsage.prefs.imageGenPaused
+                  ? "text-amber-300"
+                  : apiUsageSummary.overBudget
+                    ? "text-rose-300"
+                    : "text-indigo-400"
+              }`}
+            />
+            <span className="font-mono text-[11px]">
+              {apiUsage.prefs.imageGenPaused
+                ? "Text-Only"
+                : apiUsageSummary.totalHits > 0
+                  ? `${formatCompactUsd(apiUsageSummary.totalCost)} · ${apiUsageSummary.totalHits}`
+                  : "API"}
+            </span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setAccountModalOpen(true)}
             className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1.5 text-xs font-medium transition-colors ${
               user
@@ -1415,6 +1473,10 @@ export function StoryWorkspace() {
             onJumpToNode={handleJumpToNode}
             onJumpToWorld={() => setActiveTab("world")}
             onOpenExampleStory={handleOpenExampleStory}
+            onOpenApiUsage={() => {
+              apiUsage.refresh();
+              setApiUsageModalOpen(true);
+            }}
           />
         )}
 
@@ -1492,6 +1554,21 @@ export function StoryWorkspace() {
         syncState={syncState}
         syncError={syncError}
         onSyncNow={handleForceSyncNow}
+      />
+
+      {/* Gemini API Usage & Cost Analysis Modal */}
+      <ApiUsageModal
+        open={apiUsageModalOpen}
+        onClose={() => setApiUsageModalOpen(false)}
+        stories={workspace.stories}
+        events={apiUsage.events}
+        serverInfo={apiUsage.serverInfo}
+        prefs={apiUsage.prefs}
+        loading={apiUsage.loading}
+        onRefresh={apiUsage.refresh}
+        onSetBudgetCap={apiUsage.setBudgetCapUsd}
+        onSetImageGenPaused={apiUsage.setImageGenPaused}
+        onClearAll={apiUsage.clearAllUsage}
       />
 
       {/* PWA Install Guide Modal */}

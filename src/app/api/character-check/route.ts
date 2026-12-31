@@ -1,5 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { NextResponse } from "next/server";
 import { z } from "zod";
+import { extractGeminiUsage, type ApiUsageEvent } from "@/lib/api-usage";
+import { appendServerUsageEvent, computeKeyFingerprint } from "@/lib/api-usage-server";
 
 const requestSchema = z.object({
   storyTitle: z.string().min(1).max(200),
@@ -159,6 +162,9 @@ export async function POST(request: Request) {
     `}`,
   ].join("\n");
 
+  const keyFingerprint = computeKeyFingerprint(apiKey);
+  const startedAt = Date.now();
+
   try {
     const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
     const response = await fetch(endpoint, {
@@ -176,22 +182,73 @@ export async function POST(request: Request) {
       }),
     });
 
+    const durationMs = Math.max(1, Date.now() - startedAt);
+
     if (!response.ok) {
       const errorText = await response.text().catch(() => "");
+      const usageEvent: ApiUsageEvent = {
+        id: `usage-${randomUUID().slice(0, 12)}`,
+        timestamp: new Date().toISOString(),
+        endpoint: "character-check",
+        operation: "AI Character Check",
+        model,
+        keyFingerprint,
+        status: "error",
+        httpStatus: response.status,
+        durationMs,
+        characterName: character.name,
+        storyTitle,
+        promptTokens: 0,
+        outputTextTokens: 0,
+        outputImageTokens: 0,
+        thinkingTokens: 0,
+        totalTokens: 0,
+        imagesGenerated: 0,
+        estimatedCostUsd: 0,
+        costSource: "exact_tokens",
+        errorMessage: `HTTP ${response.status}`,
+      };
+      await appendServerUsageEvent(usageEvent);
       return NextResponse.json(
         {
           error: `Gemini API returned ${response.status}. Verify GEMINI_API_KEY and GEMINI_MODEL in .env.local.`,
           detail: errorText.slice(0, 300),
+          usageEvent,
         },
         { status: 502 },
       );
     }
 
     const payload: unknown = await response.json();
+    const usage = extractGeminiUsage(payload, model, 0);
     const rawText = extractCandidateText(payload);
+
     if (!rawText) {
+      const usageEvent: ApiUsageEvent = {
+        id: `usage-${randomUUID().slice(0, 12)}`,
+        timestamp: new Date().toISOString(),
+        endpoint: "character-check",
+        operation: "AI Character Check",
+        model,
+        keyFingerprint,
+        status: "error",
+        httpStatus: response.status,
+        durationMs,
+        characterName: character.name,
+        storyTitle,
+        promptTokens: usage.promptTokens,
+        outputTextTokens: usage.outputTextTokens,
+        outputImageTokens: 0,
+        thinkingTokens: usage.thinkingTokens,
+        totalTokens: usage.totalTokens,
+        imagesGenerated: 0,
+        estimatedCostUsd: usage.estimatedCostUsd,
+        costSource: usage.costSource,
+        errorMessage: "Empty response",
+      };
+      await appendServerUsageEvent(usageEvent);
       return NextResponse.json(
-        { error: "Gemini API returned an empty response." },
+        { error: "Gemini API returned an empty response.", usageEvent },
         { status: 502 },
       );
     }
@@ -204,17 +261,65 @@ export async function POST(request: Request) {
 
     const parsedJson: unknown = JSON.parse(cleaned);
     const result = aiResponseSchema.safeParse(parsedJson);
+
+    const usageEvent: ApiUsageEvent = {
+      id: `usage-${randomUUID().slice(0, 12)}`,
+      timestamp: new Date().toISOString(),
+      endpoint: "character-check",
+      operation: "AI Character Check",
+      model,
+      keyFingerprint,
+      status: result.success ? "ok" : "error",
+      httpStatus: response.status,
+      durationMs,
+      characterName: character.name,
+      storyTitle,
+      promptTokens: usage.promptTokens,
+      outputTextTokens: usage.outputTextTokens,
+      outputImageTokens: 0,
+      thinkingTokens: usage.thinkingTokens,
+      totalTokens: usage.totalTokens,
+      imagesGenerated: 0,
+      estimatedCostUsd: usage.estimatedCostUsd,
+      costSource: usage.costSource,
+      errorMessage: result.success ? undefined : "Unexpected JSON shape",
+    };
+    await appendServerUsageEvent(usageEvent);
+
     if (!result.success) {
       return NextResponse.json(
-        { error: "Gemini returned an unexpected JSON shape." },
+        { error: "Gemini returned an unexpected JSON shape.", usageEvent },
         { status: 502 },
       );
     }
 
-    return NextResponse.json({ result: result.data, model });
+    return NextResponse.json({ result: result.data, model, usageEvent });
   } catch {
+    const usageEvent: ApiUsageEvent = {
+      id: `usage-${randomUUID().slice(0, 12)}`,
+      timestamp: new Date().toISOString(),
+      endpoint: "character-check",
+      operation: "AI Character Check",
+      model,
+      keyFingerprint,
+      status: "error",
+      httpStatus: 0,
+      durationMs: Math.max(1, Date.now() - startedAt),
+      characterName: character.name,
+      storyTitle,
+      promptTokens: 0,
+      outputTextTokens: 0,
+      outputImageTokens: 0,
+      thinkingTokens: 0,
+      totalTokens: 0,
+      imagesGenerated: 0,
+      estimatedCostUsd: 0,
+      costSource: "exact_tokens",
+      errorMessage: "Network error",
+    };
+    await appendServerUsageEvent(usageEvent);
     return NextResponse.json(
-      { error: "Could not reach Gemini API from the server." },
+      { error: "Could not reach Gemini API from the server.", usageEvent },
       { status: 502 },
     );
   }

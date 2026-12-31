@@ -5,11 +5,13 @@ import {
   ArrowUpRight,
   ChevronLeft,
   Link2,
+  Palette,
   Plus,
   Quote,
   Search,
   ShieldAlert,
   Sparkles,
+  UserCheck,
   UserPlus,
   X,
 } from "lucide-react";
@@ -23,14 +25,17 @@ import {
   BEAT_TYPE_META,
   CHARACTER_COLORS,
   CHARACTER_ROLE_LABELS,
-  GENDER_OPTIONS,
 } from "@/lib/constants";
-import { formatEnneagramBadge } from "@/lib/enneagram";
+import { createEmptyLookSpec, formatEnneagramBadge } from "@/lib/enneagram";
 import { orderNodesTopologically } from "@/lib/graph";
+import { generateRandomCharacterPatch, type RandomRollTarget } from "@/lib/random-character";
+import { isWorldConfigured, WORLD_PRESETS } from "@/lib/world";
 import type {
+  CharacterLookVersion,
   CharacterProfile,
   CharacterRelationship,
   CharacterRole,
+  LookRemixReference,
   StoryProject,
 } from "@/types/story";
 
@@ -45,15 +50,10 @@ interface CharacterCodexViewProps {
   onJumpToNode: (nodeId: string) => void;
   onJumpToWorld?: () => void;
   onOpenExampleStory?: () => void;
+  onOpenApiUsage?: () => void;
 }
 
-const SHEET_SECTIONS = [
-  { id: "codex-identity", label: "1. Identity" },
-  { id: "codex-enneagram", label: "2. Enneagram" },
-  { id: "codex-look", label: "3. Look Studio" },
-  { id: "codex-psychology", label: "4. Guardrails" },
-  { id: "codex-arc", label: "5. Arc & Links" },
-] as const;
+type CodexTab = "look" | "identity" | "guardrails";
 
 export function CharacterCodexView({
   story,
@@ -66,14 +66,17 @@ export function CharacterCodexView({
   onJumpToNode,
   onJumpToWorld,
   onOpenExampleStory,
+  onOpenApiUsage,
 }: CharacterCodexViewProps) {
   const [search, setSearch] = useState("");
+  const [activeTab, setActiveTab] = useState<CodexTab>("look");
   const [newTrait, setNewTrait] = useState("");
   const [relTargetId, setRelTargetId] = useState("");
   const [relLabel, setRelLabel] = useState("");
   const [relDynamic, setRelDynamic] = useState("");
   const [mobileShowDetail, setMobileShowDetail] = useState(Boolean(selectedCharacterId));
   const [stageCollapsed, setStageCollapsed] = useState(false);
+  const [remixRefs, setRemixRefs] = useState<LookRemixReference[]>([]);
 
   useEffect(() => {
     if (selectedCharacterId) {
@@ -103,6 +106,11 @@ export function CharacterCodexView({
     [story.characters, filteredCharacters, selectedCharacterId],
   );
 
+  // Clear cross-version remix tray when switching characters
+  useEffect(() => {
+    setRemixRefs([]);
+  }, [activeCharacter?.id]);
+
   const orderedNodes = useMemo(
     () => orderNodesTopologically(story.nodes, story.edges),
     [story.nodes, story.edges],
@@ -117,13 +125,6 @@ export function CharacterCodexView({
     if (!activeCharacter) return [];
     return story.characters.filter((c) => c.id !== activeCharacter.id);
   }, [story.characters, activeCharacter]);
-
-  function scrollToSection(id: string) {
-    const el = document.getElementById(id);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
-  }
 
   function addTrait(event: React.FormEvent) {
     event.preventDefault();
@@ -177,6 +178,7 @@ export function CharacterCodexView({
   function handleCreateCharacter() {
     const id = onAddCharacter();
     onSelectCharacter(id);
+    setActiveTab("look");
     setMobileShowDetail(true);
   }
 
@@ -194,6 +196,60 @@ export function CharacterCodexView({
       archetype: hook ? `${preset} — ${hook}` : preset,
     });
   }
+
+  function handleToggleRemixVersion(version: CharacterLookVersion) {
+    setRemixRefs((prev) => {
+      if (prev.some((r) => r.versionId === version.id)) {
+        return prev.filter((r) => r.versionId !== version.id);
+      }
+      if (prev.length >= 4) return prev;
+      return [
+        ...prev,
+        {
+          versionId: version.id,
+          versionLabel: version.version,
+          takeWhat: "",
+        },
+      ];
+    });
+    setActiveTab("look");
+  }
+
+  function handleLoadSpecsFromVersion(version: CharacterLookVersion) {
+    if (!activeCharacter) return;
+    onUpdateCharacter(activeCharacter.id, {
+      lookSpec: {
+        ...createEmptyLookSpec(),
+        ...version.specSnapshot,
+      },
+    });
+    setActiveTab("look");
+  }
+
+  function handleUpdateVersionMeta(versionId: string, patch: Partial<CharacterLookVersion>) {
+    if (!activeCharacter) return;
+    onUpdateCharacter(activeCharacter.id, {
+      lookVersions: (activeCharacter.lookVersions ?? []).map((v) =>
+        v.id === versionId ? { ...v, ...patch } : v,
+      ),
+    });
+  }
+
+  function handleDeleteVersion(deleted: CharacterLookVersion) {
+    if (!activeCharacter) return;
+    const remaining = (activeCharacter.lookVersions ?? []).filter((v) => v.id !== deleted.id);
+    const nextActive =
+      activeCharacter.activeLookVersionId === deleted.id
+        ? ([...remaining].reverse().find((v) => v.thumbnailDataUrl)?.id ?? null)
+        : activeCharacter.activeLookVersionId;
+    onUpdateCharacter(activeCharacter.id, {
+      lookVersions: remaining,
+      activeLookVersionId: nextActive,
+    });
+    setRemixRefs((prev) => prev.filter((r) => r.versionId !== deleted.id));
+  }
+
+  const enneaBadge = activeCharacter ? formatEnneagramBadge(activeCharacter.enneagram) : null;
 
   return (
     <div className="flex h-full w-full overflow-hidden">
@@ -238,7 +294,7 @@ export function CharacterCodexView({
             filteredCharacters.map((char) => {
               const selected = activeCharacter?.id === char.id;
               const beatCount = story.nodes.filter((n) => n.characterIds.includes(char.id)).length;
-              const enneaBadge = formatEnneagramBadge(char.enneagram);
+              const badge = formatEnneagramBadge(char.enneagram);
               const lookCount = char.lookVersions?.length ?? 0;
 
               return (
@@ -275,9 +331,9 @@ export function CharacterCodexView({
                         {char.archetype || CHARACTER_ROLE_LABELS[char.role]}
                       </p>
                       <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                        {enneaBadge && (
+                        {badge && (
                           <span className="rounded bg-indigo-500/20 border border-indigo-400/30 px-1.5 py-0.5 font-mono text-[9px] font-semibold text-indigo-200">
-                            {enneaBadge}
+                            {badge}
                           </span>
                         )}
                         {char.gender && (
@@ -300,45 +356,49 @@ export function CharacterCodexView({
         </div>
       </aside>
 
-      {/* Center-Left Full-Height Character Stage (xl+ desktop: full head-to-toe render, zero scrolling) */}
+      {/* Center-Left Full-Height Character Stage (xl+ desktop) */}
       {activeCharacter && (
         <CharacterStagePanel
           character={activeCharacter}
           collapsed={stageCollapsed}
+          isOnLookTab={activeTab === "look"}
+          remixVersionIds={remixRefs.map((r) => r.versionId)}
           onToggleCollapse={() => setStageCollapsed((prev) => !prev)}
           onSelectActiveVersion={(versionId) =>
             onUpdateCharacter(activeCharacter.id, { activeLookVersionId: versionId })
           }
-          onDeleteVersion={(deleted) => {
-            const remaining = (activeCharacter.lookVersions ?? []).filter(
-              (v) => v.id !== deleted.id,
-            );
-            const nextActive =
-              activeCharacter.activeLookVersionId === deleted.id
-                ? ([...remaining].reverse().find((v) => v.thumbnailDataUrl)?.id ?? null)
-                : activeCharacter.activeLookVersionId;
-            onUpdateCharacter(activeCharacter.id, {
-              lookVersions: remaining,
-              activeLookVersionId: nextActive,
-            });
-          }}
-          onJumpToLookStudio={() => scrollToSection("codex-look")}
+          onToggleRemixVersion={handleToggleRemixVersion}
+          onLoadSpecsFromVersion={handleLoadSpecsFromVersion}
+          onUpdateVersionMeta={handleUpdateVersionMeta}
+          onDeleteVersion={handleDeleteVersion}
+          worldShortLabel={
+            isWorldConfigured(story.world)
+              ? WORLD_PRESETS[story.world?.settingPreset ?? "custom"]?.shortLabel
+              : undefined
+          }
+          onRandomizeCharacter={(target: RandomRollTarget) =>
+            onUpdateCharacter(
+              activeCharacter.id,
+              generateRandomCharacterPatch(activeCharacter, story.world, target),
+            )
+          }
+          onJumpToLookStudio={() => setActiveTab("look")}
         />
       )}
 
-      {/* Main Character Sheet Editor */}
+      {/* Right Pane: Tabbed Character Studio (Header + Tabs pinned, active tab body scrolls only when needed) */}
       <div
         className={`${
-          !mobileShowDetail && activeCharacter ? "hidden lg:block" : "block"
-        } flex-1 min-w-0 h-full overflow-y-auto bg-[#090B10]`}
+          !mobileShowDetail && activeCharacter ? "hidden lg:flex" : "flex"
+        } flex-1 min-w-0 h-full flex-col overflow-hidden bg-[#090B10]`}
       >
         {!activeCharacter ? (
           <div className="flex h-full flex-col items-center justify-center p-8 text-center">
             <div className="max-w-md space-y-3">
               <h3 className="text-lg font-semibold text-slate-100">Craft Your Story Codex</h3>
               <p className="text-sm text-slate-400 leading-relaxed">
-                Start with archetype, gender, role, and Enneagram personality, then craft versioned
-                AI character looks so you always have a clear visual of who you are writing.
+                Start visually in Look Studio (or roll a random character for inspiration), then
+                flesh out their Enneagram psychology, guardrails, and story arc.
               </p>
               <button
                 type="button"
@@ -362,72 +422,61 @@ export function CharacterCodexView({
             </div>
           </div>
         ) : (
-          <div className="w-full max-w-5xl p-4 sm:p-5 space-y-4 sm:space-y-5 pb-10">
-            {/* Mobile Back Bar */}
-            <div className="flex items-center justify-between lg:hidden">
-              <button
-                type="button"
-                onClick={() => setMobileShowDetail(false)}
-                className="inline-flex items-center gap-1 rounded-xl border border-[#242E44] bg-[#121724] px-3 py-2 text-xs font-semibold text-slate-200 active:bg-[#1A2236]"
-              >
-                <ChevronLeft className="h-4 w-4" />
-                All Characters
-              </button>
-              <button
-                type="button"
-                onClick={() => onLaunchCheck(activeCharacter.id)}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/20 px-3 py-2 text-xs font-semibold text-indigo-200"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                Test Reaction
-              </button>
-            </div>
-
-            {/* Guided Step Navigation Bar */}
-            <div className="sticky top-0 z-10 -mx-1 px-1 py-1.5 bg-[#090B10]/90 backdrop-blur flex items-center gap-1.5 overflow-x-auto">
-              {SHEET_SECTIONS.map((sec) => (
+          <>
+            {/* Pinned Compact Character Header + 3 Studio Tabs */}
+            <div className="shrink-0 border-b border-[#1E2638] bg-[#0C1018] px-4 sm:px-5 pt-3 pb-2.5 space-y-2.5">
+              {/* Mobile Back Row */}
+              <div className="flex items-center justify-between lg:hidden">
                 <button
-                  key={sec.id}
                   type="button"
-                  onClick={() => scrollToSection(sec.id)}
-                  className="rounded-lg border border-[#1F283D] bg-[#111624] px-2.5 py-1.5 text-[11px] font-medium text-slate-300 hover:border-indigo-400/50 hover:text-indigo-200 transition-colors shrink-0"
+                  onClick={() => setMobileShowDetail(false)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-[#242E44] bg-[#121724] px-3 py-1.5 text-xs font-semibold text-slate-200"
                 >
-                  {sec.label}
+                  <ChevronLeft className="h-4 w-4" />
+                  All Characters
                 </button>
-              ))}
-            </div>
+                <button
+                  type="button"
+                  onClick={() => onLaunchCheck(activeCharacter.id)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-500/40 bg-indigo-500/20 px-3 py-1.5 text-xs font-semibold text-indigo-200"
+                >
+                  <Sparkles className="h-3.5 w-3.5" />
+                  Test Reaction
+                </button>
+              </div>
 
-            {/* STEP 1: Character Identity Foundation (Archetype, Gender, Role) */}
-            <section
-              id="codex-identity"
-              className="rounded-2xl border border-[#222B3F] bg-[#101522] p-4 sm:p-5 space-y-4"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
-                <div className="flex items-center gap-3 flex-1 min-w-[210px]">
-                  <CharacterAvatar character={activeCharacter} size="lg" preferFullRes />
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-2 mb-0.5">
-                      <span className="inline-flex h-4 w-4 items-center justify-center rounded bg-indigo-500/20 font-mono text-[10px] font-bold text-indigo-300">
-                        1
+              {/* Compact Name + Color + Quick Actions Row */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5">
+                <div className="flex items-center gap-2.5 flex-1 min-w-[180px]">
+                  <CharacterAvatar character={activeCharacter} size="sm" />
+                  <input
+                    type="text"
+                    value={activeCharacter.name}
+                    onChange={(e) =>
+                      onUpdateCharacter(activeCharacter.id, { name: e.target.value })
+                    }
+                    placeholder="Character name..."
+                    className="w-full max-w-xs bg-transparent text-base sm:text-lg font-bold text-slate-100 placeholder:text-slate-600 focus:outline-none"
+                  />
+                  <div className="hidden sm:flex items-center gap-1.5">
+                    <span className="rounded-md border border-[#242E44] bg-[#121725] px-2 py-0.5 text-[10px] font-medium text-slate-300">
+                      {CHARACTER_ROLE_LABELS[activeCharacter.role]}
+                    </span>
+                    {enneaBadge && (
+                      <span className="rounded-md border border-indigo-400/35 bg-indigo-500/15 px-2 py-0.5 font-mono text-[10px] font-semibold text-indigo-200">
+                        {enneaBadge}
                       </span>
-                      <span className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
-                        Character Identity Foundation
+                    )}
+                    {activeCharacter.gender && (
+                      <span className="rounded-md border border-[#242E44] bg-[#121725] px-2 py-0.5 text-[10px] text-slate-400">
+                        {activeCharacter.gender}
                       </span>
-                    </div>
-                    <input
-                      type="text"
-                      value={activeCharacter.name}
-                      onChange={(e) =>
-                        onUpdateCharacter(activeCharacter.id, { name: e.target.value })
-                      }
-                      placeholder="Character name..."
-                      className="w-full bg-transparent text-xl font-bold text-slate-100 placeholder:text-slate-600 focus:outline-none"
-                    />
+                    )}
                   </div>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  <div className="flex items-center gap-1.5 rounded-lg border border-[#242E44] bg-[#0B0F18] px-2.5 py-1.5">
+                  <div className="hidden sm:flex items-center gap-1 rounded-lg border border-[#242E44] bg-[#0B0F18] px-2 py-1">
                     {CHARACTER_COLORS.map((swatch) => (
                       <button
                         key={swatch.hex}
@@ -435,7 +484,7 @@ export function CharacterCodexView({
                         title={swatch.name}
                         aria-label={`Set accent color ${swatch.name}`}
                         onClick={() => onUpdateCharacter(activeCharacter.id, { color: swatch.hex })}
-                        className={`h-4 w-4 rounded-full transition-transform ${
+                        className={`h-3.5 w-3.5 rounded-full transition-transform ${
                           activeCharacter.color === swatch.hex
                             ? "scale-125 ring-2 ring-white/80"
                             : "opacity-70 hover:opacity-100"
@@ -448,10 +497,10 @@ export function CharacterCodexView({
                   <button
                     type="button"
                     onClick={() => onLaunchCheck(activeCharacter.id)}
-                    className="hidden lg:inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/20 px-3 py-1.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/30 transition-colors"
+                    className="hidden lg:inline-flex items-center gap-1.5 rounded-lg border border-indigo-500/40 bg-indigo-500/20 px-2.5 py-1.5 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/30 transition-colors"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
-                    Test Character Reaction
+                    Test Reaction
                   </button>
 
                   <InlineConfirm
@@ -467,534 +516,605 @@ export function CharacterCodexView({
                 </div>
               </div>
 
-              {/* Guided Order: Archetype -> Gender -> Role */}
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-3.5 pt-1 border-t border-[#1D2537]">
-                {/* Archetype */}
-                <div className="lg:col-span-6 space-y-2">
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                    Archetype &amp; Character Hook
-                  </label>
-                  <input
-                    type="text"
-                    value={activeCharacter.archetype}
-                    onChange={(e) =>
-                      onUpdateCharacter(activeCharacter.id, { archetype: e.target.value })
-                    }
-                    placeholder="e.g. Investigator — Meticulous cartographer torn between loyalty and truth"
-                    className="w-full rounded-xl border border-[#242E44] bg-[#0B0F18] px-3.5 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
-                  />
-                  <div className="flex flex-wrap gap-1">
-                    {ARCHETYPE_PRESETS.map((preset) => {
-                      const matched = activeCharacter.archetype
-                        .toLowerCase()
-                        .includes(preset.toLowerCase());
-                      return (
-                        <button
-                          key={preset}
-                          type="button"
-                          onClick={() => applyArchetypePreset(preset)}
-                          className={`rounded-md border px-2 py-0.5 text-[10px] font-medium transition-colors ${
-                            matched
-                              ? "border-indigo-400/50 bg-indigo-500/20 text-indigo-200"
-                              : "border-[#20293D] bg-[#0B0F18] text-slate-400 hover:border-[#32405E] hover:text-slate-200"
-                          }`}
-                        >
-                          {preset}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Gender */}
-                <div className="lg:col-span-3 space-y-2">
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                    Gender
-                  </label>
-                  <input
-                    type="text"
-                    value={activeCharacter.gender ?? ""}
-                    onChange={(e) =>
-                      onUpdateCharacter(activeCharacter.id, { gender: e.target.value })
-                    }
-                    placeholder="e.g. Female, Male, Non-binary..."
-                    className="w-full rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
-                  />
-                  <div className="flex flex-wrap gap-1">
-                    {GENDER_OPTIONS.map((option) => {
-                      const active =
-                        (activeCharacter.gender ?? "").trim().toLowerCase() ===
-                        option.toLowerCase();
-                      return (
-                        <button
-                          key={option}
-                          type="button"
-                          onClick={() => onUpdateCharacter(activeCharacter.id, { gender: option })}
-                          className={`rounded-md border px-2 py-0.5 text-[10px] font-medium transition-colors ${
-                            active
-                              ? "border-sky-400/55 bg-sky-500/20 text-sky-200"
-                              : "border-[#20293D] bg-[#0B0F18] text-slate-400 hover:border-[#32405E] hover:text-slate-200"
-                          }`}
-                        >
-                          {option}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-
-                {/* Story Role */}
-                <div className="lg:col-span-3 space-y-2">
-                  <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                    Story Role
-                  </label>
-                  <select
-                    aria-label="Character role"
-                    value={activeCharacter.role}
-                    onChange={(e) =>
-                      onUpdateCharacter(activeCharacter.id, {
-                        role: e.target.value as CharacterRole,
-                      })
-                    }
-                    className="w-full rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs font-medium text-slate-100 focus:border-indigo-400 focus:outline-none"
-                  >
-                    {(Object.keys(CHARACTER_ROLE_LABELS) as CharacterRole[]).map((role) => (
-                      <option key={role} value={role}>
-                        {CHARACTER_ROLE_LABELS[role]}
-                      </option>
-                    ))}
-                  </select>
-                  <p className="text-[10px] text-slate-500 leading-relaxed">
-                    Defines their narrative gravity across Plot Flow and AI look framing.
-                  </p>
-                </div>
-              </div>
-            </section>
-
-            {/* STEP 2: Personality Type — The Enneagram */}
-            <EnneagramPanel character={activeCharacter} onUpdateCharacter={onUpdateCharacter} />
-
-            {/* STEP 3: Character Look Studio & Version Archive */}
-            <CharacterLookStudio
-              story={story}
-              character={activeCharacter}
-              onUpdateCharacter={onUpdateCharacter}
-              onJumpToWorld={onJumpToWorld}
-              stageOpenOnDesktop={!stageCollapsed}
-            />
-
-            {/* STEP 4: Core Psychology & Codex Guardrails */}
-            <section
-              id="codex-psychology"
-              className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5"
-            >
-              {/* Column 1: Personality & Drives */}
-              <div className="rounded-2xl border border-[#222B3F] bg-[#101522] p-4 sm:p-5 space-y-4">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-indigo-300">
-                  Core Drives &amp; Surface Traits
-                </h3>
-
-                {/* Trait Chips */}
-                <div>
-                  <label className="block text-[11px] font-medium text-slate-400 mb-1.5">
-                    Defining Traits
-                  </label>
-                  <div className="flex flex-wrap gap-1.5 mb-2">
-                    {activeCharacter.traits.map((trait) => (
-                      <span
-                        key={trait}
-                        className="inline-flex items-center gap-1 rounded-full border border-[#2A354E] bg-[#161E30] px-2.5 py-1 text-xs text-slate-200"
-                      >
-                        {trait}
-                        <button
-                          type="button"
-                          onClick={() => removeTrait(trait)}
-                          aria-label={`Remove trait ${trait}`}
-                          className="text-slate-500 hover:text-rose-300"
-                        >
-                          <X className="h-3.5 w-3.5" />
-                        </button>
-                      </span>
-                    ))}
-                  </div>
-                  <form onSubmit={addTrait} className="flex gap-1.5">
-                    <input
-                      type="text"
-                      value={newTrait}
-                      onChange={(e) => setNewTrait(e.target.value)}
-                      placeholder="Add trait (e.g. Guarded, Sardonic, Loyal)..."
-                      className="flex-1 min-w-0 rounded-lg border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
-                    />
+              {/* 3 Focused Character Tabs (Look Studio FIRST!) */}
+              <div
+                role="tablist"
+                aria-label="Character development sections"
+                className="inline-flex w-full sm:w-auto items-center gap-1 rounded-xl border border-[#1E2638] bg-[#111624] p-1"
+              >
+                {(
+                  [
+                    {
+                      id: "look" as const,
+                      label: "Look Studio",
+                      icon: Palette,
+                      badge: remixRefs.length > 0 ? `${remixRefs.length} remix` : undefined,
+                    },
+                    {
+                      id: "identity" as const,
+                      label: "Identity & Personality",
+                      icon: UserCheck,
+                      badge: enneaBadge ?? undefined,
+                    },
+                    {
+                      id: "guardrails" as const,
+                      label: "Guardrails, Arc & Links",
+                      icon: ShieldAlert,
+                      badge:
+                        activeCharacter.relationships.length + characterAppearances.length > 0
+                          ? String(
+                              activeCharacter.relationships.length + characterAppearances.length,
+                            )
+                          : undefined,
+                    },
+                  ] as const
+                ).map((tab) => {
+                  const Icon = tab.icon;
+                  const active = activeTab === tab.id;
+                  return (
                     <button
-                      type="submit"
-                      className="inline-flex items-center gap-1 rounded-lg border border-[#2A354E] bg-[#161D2F] px-3 py-2 text-xs font-medium text-slate-200 hover:border-indigo-400 transition-colors shrink-0"
+                      key={tab.id}
+                      role="tab"
+                      type="button"
+                      aria-selected={active}
+                      onClick={() => setActiveTab(tab.id)}
+                      className={`flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                        active
+                          ? "bg-indigo-500/20 text-indigo-100 border border-indigo-400/40"
+                          : "border border-transparent text-slate-400 hover:text-slate-200"
+                      }`}
                     >
-                      <Plus className="h-3.5 w-3.5" />
-                      Add
+                      <Icon className="h-3.5 w-3.5 shrink-0" />
+                      <span className="truncate">{tab.label}</span>
+                      {tab.badge && (
+                        <span className="hidden md:inline rounded bg-[#0A0E17] px-1.5 py-0.5 font-mono text-[10px] text-slate-300">
+                          {tab.badge}
+                        </span>
+                      )}
                     </button>
-                  </form>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-medium text-slate-400 mb-1">
-                    Temperament &amp; Default Demeanor
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={activeCharacter.temperament}
-                    onChange={(e) =>
-                      onUpdateCharacter(activeCharacter.id, { temperament: e.target.value })
-                    }
-                    placeholder="How do they carry themselves in ordinary moments?"
-                    className="w-full resize-none rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs leading-relaxed text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
-                  />
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-[11px] font-medium text-emerald-300/90 mb-1">
-                      Core Desire (What They Want)
-                    </label>
-                    <textarea
-                      rows={3}
-                      value={activeCharacter.coreDesire}
-                      onChange={(e) =>
-                        onUpdateCharacter(activeCharacter.id, { coreDesire: e.target.value })
-                      }
-                      placeholder="What drives their choices?"
-                      className="w-full resize-none rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs leading-relaxed text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-rose-300/90 mb-1">
-                      Deep Fear / Wound
-                    </label>
-                    <textarea
-                      rows={3}
-                      value={activeCharacter.deepFear}
-                      onChange={(e) =>
-                        onUpdateCharacter(activeCharacter.id, { deepFear: e.target.value })
-                      }
-                      placeholder="What do they avoid at all costs?"
-                      className="w-full resize-none rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs leading-relaxed text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
-                    />
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-medium text-slate-400 mb-1">
-                    Moral Compass / Core Belief
-                  </label>
-                  <input
-                    type="text"
-                    value={activeCharacter.moralCompass}
-                    onChange={(e) =>
-                      onUpdateCharacter(activeCharacter.id, { moralCompass: e.target.value })
-                    }
-                    placeholder="What rule do they justify their actions by?"
-                    className="w-full rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
-                  />
-                </div>
+                  );
+                })}
               </div>
+            </div>
 
-              {/* Column 2: Behavioral Codex Guardrails & Voice */}
-              <div className="rounded-2xl border border-[#222B3F] bg-[#101522] p-4 sm:p-5 space-y-4">
-                <div className="flex items-center justify-between">
-                  <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-amber-300">
-                    <ShieldAlert className="h-3.5 w-3.5" />
-                    Codex Guardrails &amp; Voice
-                  </h3>
-                  <span className="text-[11px] text-slate-500">Used by Character Check</span>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-medium text-slate-400 mb-1">
-                    How They React Under Pressure
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={activeCharacter.underPressure}
-                    onChange={(e) =>
-                      onUpdateCharacter(activeCharacter.id, { underPressure: e.target.value })
-                    }
-                    placeholder="When cornered, accused, or exhausted, do they freeze, deflect with humor, get hyper-formal, or lash out?"
-                    className="w-full resize-none rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs leading-relaxed text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+            {/* Active Tab Content Area */}
+            <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5">
+              <div className="w-full max-w-5xl space-y-4 pb-6">
+                {/* TAB 1 (DEFAULT): LOOK STUDIO */}
+                {activeTab === "look" && (
+                  <CharacterLookStudio
+                    story={story}
+                    character={activeCharacter}
+                    remixRefs={remixRefs}
+                    onChangeRemixRefs={setRemixRefs}
+                    onUpdateCharacter={onUpdateCharacter}
+                    onJumpToWorld={onJumpToWorld}
+                    onOpenApiUsage={onOpenApiUsage}
+                    stageOpenOnDesktop={!stageCollapsed}
                   />
-                </div>
+                )}
 
-                <div>
-                  <label className="block text-[11px] font-medium text-rose-300/90 mb-1">
-                    Lines They Won&apos;t Cross / Hard Triggers
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={activeCharacter.linesNeverCrossed}
-                    onChange={(e) =>
-                      onUpdateCharacter(activeCharacter.id, { linesNeverCrossed: e.target.value })
-                    }
-                    placeholder="Actions that would break their identity unless a major arc shift happens first..."
-                    className="w-full resize-none rounded-xl border border-rose-500/25 bg-[#0B0F18] px-3 py-2 text-xs leading-relaxed text-slate-200 placeholder:text-slate-500 focus:border-rose-400 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-medium text-slate-400 mb-1">
-                    Voice, Cadence &amp; Dialogue Tells
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={activeCharacter.voiceNotes}
-                    onChange={(e) =>
-                      onUpdateCharacter(activeCharacter.id, { voiceNotes: e.target.value })
-                    }
-                    placeholder="Sentence length, recurring metaphors, speech habits..."
-                    className="w-full resize-none rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs leading-relaxed text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
-                  />
-                </div>
-
-                <div>
-                  <label className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 mb-1">
-                    <Quote className="h-3 w-3 text-slate-500" />
-                    Signature Line / Sample Dialogue
-                  </label>
-                  <input
-                    type="text"
-                    value={activeCharacter.sampleQuote}
-                    onChange={(e) =>
-                      onUpdateCharacter(activeCharacter.id, { sampleQuote: e.target.value })
-                    }
-                    placeholder="A line that sounds unmistakably like them..."
-                    className="w-full rounded-xl border border-[#242E44] bg-[#0B0F18] px-3.5 py-2 font-serif italic text-sm text-slate-100 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
-                  />
-                </div>
-              </div>
-            </section>
-
-            {/* STEP 5: Character Arc Trajectory + Relationships + Plot Appearances */}
-            <section id="codex-arc" className="space-y-4 sm:space-y-5">
-              <div className="rounded-2xl border border-[#222B3F] bg-[#101522] p-4 sm:p-5 space-y-3">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-sky-300">
-                  Character Arc Trajectory
-                </h3>
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 sm:gap-4">
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-400 mb-1">
-                      1. Starting State
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={activeCharacter.arcStart}
-                      onChange={(e) =>
-                        onUpdateCharacter(activeCharacter.id, { arcStart: e.target.value })
-                      }
-                      placeholder="Who are they when the story opens?"
-                      className="w-full resize-none rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs leading-relaxed text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-400 mb-1">
-                      2. Midpoint / Turning Point
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={activeCharacter.arcMidpoint}
-                      onChange={(e) =>
-                        onUpdateCharacter(activeCharacter.id, { arcMidpoint: e.target.value })
-                      }
-                      placeholder="What forces their worldview to crack?"
-                      className="w-full resize-none rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs leading-relaxed text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] font-medium text-slate-400 mb-1">
-                      3. Resolution State
-                    </label>
-                    <textarea
-                      rows={2}
-                      value={activeCharacter.arcEnd}
-                      onChange={(e) =>
-                        onUpdateCharacter(activeCharacter.id, { arcEnd: e.target.value })
-                      }
-                      placeholder="Who have they become (or failed to become) by the end?"
-                      className="w-full resize-none rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs leading-relaxed text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-5">
-                {/* Relationships */}
-                <div className="rounded-2xl border border-[#222B3F] bg-[#101522] p-4 sm:p-5 space-y-3.5">
-                  <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
-                    <Link2 className="h-3.5 w-3.5 text-indigo-400" />
-                    Relationships ({activeCharacter.relationships.length})
-                  </h3>
-
-                  {activeCharacter.relationships.length > 0 && (
-                    <div className="space-y-2">
-                      {activeCharacter.relationships.map((rel) => {
-                        const target = story.characters.find((c) => c.id === rel.targetCharacterId);
-                        return (
-                          <div
-                            key={rel.id}
-                            className="flex items-start justify-between gap-2 rounded-xl border border-[#1E263A] bg-[#0B0F18] p-3"
-                          >
-                            <div className="space-y-0.5 min-w-0">
-                              <div className="flex flex-wrap items-center gap-2">
-                                {target ? (
-                                  <CharacterAvatar character={target} size="xs" />
-                                ) : (
-                                  <span className="h-2 w-2 rounded-full bg-slate-400 shrink-0" />
-                                )}
-                                <span className="text-xs font-semibold text-slate-100">
-                                  {target?.name ?? "Unknown Character"}
-                                </span>
-                                <span className="rounded bg-[#171F30] px-1.5 py-0.5 text-[10px] text-indigo-300">
-                                  {rel.label}
-                                </span>
-                              </div>
-                              {rel.dynamic && (
-                                <p className="text-xs text-slate-400 pl-6">{rel.dynamic}</p>
-                              )}
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => removeRelationship(rel.id)}
-                              aria-label="Remove relationship"
-                              className="rounded p-1.5 text-slate-500 hover:bg-slate-800 hover:text-rose-300"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {otherCharacters.length > 0 ? (
-                    <form
-                      onSubmit={addRelationship}
-                      className="rounded-xl border border-[#1E263A] bg-[#0C101A] p-3 space-y-2"
-                    >
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        <select
-                          value={relTargetId}
-                          onChange={(e) => setRelTargetId(e.target.value)}
-                          className="rounded-lg border border-[#242E44] bg-[#131926] px-2.5 py-2 text-xs text-slate-200 focus:border-indigo-400 focus:outline-none"
-                        >
-                          <option value="">Link character...</option>
-                          {otherCharacters.map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.name}
-                            </option>
-                          ))}
-                        </select>
-                        <input
-                          type="text"
-                          value={relLabel}
-                          onChange={(e) => setRelLabel(e.target.value)}
-                          placeholder="Role (e.g. Rival, Mentor)"
-                          className="rounded-lg border border-[#242E44] bg-[#131926] px-2.5 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
-                        />
+                {/* TAB 2: CHARACTER IDENTITY & ENNEAGRAM PERSONALITY */}
+                {activeTab === "identity" && (
+                  <>
+                    <section className="rounded-2xl border border-[#222B3F] bg-[#101522] p-4 sm:p-5 space-y-4">
+                      <div className="flex items-center justify-between">
+                        <h3 className="text-xs font-semibold uppercase tracking-wider text-indigo-300">
+                          Character Identity Foundation
+                        </h3>
+                        <span className="text-[11px] text-slate-500">
+                          Shapes AI Look Studio &amp; Character Check
+                        </span>
                       </div>
-                      <div className="flex gap-2">
-                        <input
-                          type="text"
-                          value={relDynamic}
-                          onChange={(e) => setRelDynamic(e.target.value)}
-                          placeholder="Tension or emotional dynamic..."
-                          className="flex-1 min-w-0 rounded-lg border border-[#242E44] bg-[#131926] px-2.5 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
-                        />
-                        <button
-                          type="submit"
-                          disabled={!relTargetId || !relLabel.trim()}
-                          className="rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-40 transition-colors shrink-0"
-                        >
-                          Link
-                        </button>
-                      </div>
-                    </form>
-                  ) : (
-                    <p className="text-xs text-slate-500">
-                      Add another character to map relationships.
-                    </p>
-                  )}
-                </div>
 
-                {/* Live Plot Flow Appearances */}
-                <div className="rounded-2xl border border-[#222B3F] bg-[#101522] p-4 sm:p-5 space-y-3.5">
-                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
-                    Plot Flow Thread ({characterAppearances.length}{" "}
-                    {characterAppearances.length === 1 ? "scene" : "scenes"})
-                  </h3>
-                  {characterAppearances.length === 0 ? (
-                    <p className="rounded-xl border border-dashed border-[#242E44] p-4 text-xs text-slate-500">
-                      Not tagged in any plot nodes yet. Select a node in Plot Flow to add{" "}
-                      {activeCharacter.name} to a scene.
-                    </p>
-                  ) : (
-                    <div className="space-y-2">
-                      {characterAppearances.map((node, index) => {
-                        const beat = node.characterBeats[activeCharacter.id];
-                        const beatMeta = BEAT_TYPE_META[node.beatType];
-                        return (
-                          <div
-                            key={node.id}
-                            className="rounded-xl border border-[#1E263A] bg-[#0B0F18] p-3 space-y-1.5"
-                          >
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span className="font-mono text-[10px] text-slate-500">
-                                  {String(index + 1).padStart(2, "0")}
-                                </span>
-                                <span
-                                  className={`rounded border px-1.5 py-0.5 text-[9px] font-semibold uppercase ${beatMeta.bgClass} ${beatMeta.textClass} ${beatMeta.borderClass}`}
+                      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                        {/* Archetype */}
+                        <div className="lg:col-span-8 space-y-2">
+                          <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                            Archetype &amp; Character Hook
+                          </label>
+                          <input
+                            type="text"
+                            value={activeCharacter.archetype}
+                            onChange={(e) =>
+                              onUpdateCharacter(activeCharacter.id, { archetype: e.target.value })
+                            }
+                            placeholder="e.g. Reluctant Hero — Meticulous cartographer torn between loyalty and truth"
+                            className="w-full rounded-xl border border-[#242E44] bg-[#0B0F18] px-3.5 py-2 text-xs text-slate-100 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+                          />
+                          <div className="flex flex-wrap gap-1">
+                            {ARCHETYPE_PRESETS.map((preset) => {
+                              const matched = activeCharacter.archetype
+                                .toLowerCase()
+                                .includes(preset.toLowerCase());
+                              return (
+                                <button
+                                  key={preset}
+                                  type="button"
+                                  onClick={() => applyArchetypePreset(preset)}
+                                  className={`rounded-md border px-2 py-0.5 text-[10px] font-medium transition-colors ${
+                                    matched
+                                      ? "border-indigo-400/50 bg-indigo-500/20 text-indigo-200"
+                                      : "border-[#20293D] bg-[#0B0F18] text-slate-400 hover:border-[#32405E] hover:text-slate-200"
+                                  }`}
                                 >
-                                  {beatMeta.label}
-                                </span>
-                                <span className="truncate text-xs font-semibold text-slate-100">
-                                  {node.title}
-                                </span>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => onJumpToNode(node.id)}
-                                className="inline-flex items-center gap-0.5 text-xs font-medium text-indigo-300 hover:text-indigo-200 shrink-0"
+                                  {preset}
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Story Role */}
+                        <div className="lg:col-span-4 space-y-2">
+                          <label className="block text-[11px] font-semibold uppercase tracking-wider text-slate-400">
+                            Story Role
+                          </label>
+                          <select
+                            aria-label="Character role"
+                            value={activeCharacter.role}
+                            onChange={(e) =>
+                              onUpdateCharacter(activeCharacter.id, {
+                                role: e.target.value as CharacterRole,
+                              })
+                            }
+                            className="w-full rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs font-medium text-slate-100 focus:border-indigo-400 focus:outline-none"
+                          >
+                            {(Object.keys(CHARACTER_ROLE_LABELS) as CharacterRole[]).map((role) => (
+                              <option key={role} value={role}>
+                                {CHARACTER_ROLE_LABELS[role]}
+                              </option>
+                            ))}
+                          </select>
+                          <p className="text-[10px] text-slate-500 leading-relaxed">
+                            Defines their narrative gravity across Plot Flow and Character Checks.
+                            Gender &amp; creature type live in Look Studio.
+                          </p>
+                        </div>
+                      </div>
+                    </section>
+
+                    <EnneagramPanel
+                      character={activeCharacter}
+                      onUpdateCharacter={onUpdateCharacter}
+                    />
+                  </>
+                )}
+
+                {/* TAB 3: GUARDRAILS, ARC & LINKS */}
+                {activeTab === "guardrails" && (
+                  <>
+                    <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                      {/* Column 1: Core Drives & Traits */}
+                      <div className="rounded-2xl border border-[#222B3F] bg-[#101522] p-4 sm:p-5 space-y-4">
+                        <h3 className="text-xs font-semibold uppercase tracking-wider text-indigo-300">
+                          Core Drives &amp; Surface Traits
+                        </h3>
+
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-400 mb-1.5">
+                            Defining Traits
+                          </label>
+                          <div className="flex flex-wrap gap-1.5 mb-2">
+                            {activeCharacter.traits.map((trait) => (
+                              <span
+                                key={trait}
+                                className="inline-flex items-center gap-1 rounded-full border border-[#2A354E] bg-[#161E30] px-2.5 py-1 text-xs text-slate-200"
                               >
-                                Open
-                                <ArrowUpRight className="h-3.5 w-3.5" />
+                                {trait}
+                                <button
+                                  type="button"
+                                  onClick={() => removeTrait(trait)}
+                                  aria-label={`Remove trait ${trait}`}
+                                  className="text-slate-500 hover:text-rose-300"
+                                >
+                                  <X className="h-3.5 w-3.5" />
+                                </button>
+                              </span>
+                            ))}
+                          </div>
+                          <form onSubmit={addTrait} className="flex gap-1.5">
+                            <input
+                              type="text"
+                              value={newTrait}
+                              onChange={(e) => setNewTrait(e.target.value)}
+                              placeholder="Add trait (e.g. Guarded, Sardonic, Loyal)..."
+                              className="flex-1 min-w-0 rounded-lg border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+                            />
+                            <button
+                              type="submit"
+                              className="inline-flex items-center gap-1 rounded-lg border border-[#2A354E] bg-[#161D2F] px-3 py-2 text-xs font-medium text-slate-200 hover:border-indigo-400 transition-colors shrink-0"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                              Add
+                            </button>
+                          </form>
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                            Temperament &amp; Default Demeanor
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={activeCharacter.temperament}
+                            onChange={(e) =>
+                              onUpdateCharacter(activeCharacter.id, {
+                                temperament: e.target.value,
+                              })
+                            }
+                            placeholder="How do they carry themselves in ordinary moments?"
+                            className="w-full resize-none rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs leading-relaxed text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+                          />
+                        </div>
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div>
+                            <label className="block text-[11px] font-medium text-emerald-300/90 mb-1">
+                              Core Desire (What They Want)
+                            </label>
+                            <textarea
+                              rows={3}
+                              value={activeCharacter.coreDesire}
+                              onChange={(e) =>
+                                onUpdateCharacter(activeCharacter.id, {
+                                  coreDesire: e.target.value,
+                                })
+                              }
+                              placeholder="What drives their choices?"
+                              className="w-full resize-none rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs leading-relaxed text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-medium text-rose-300/90 mb-1">
+                              Deep Fear / Wound
+                            </label>
+                            <textarea
+                              rows={3}
+                              value={activeCharacter.deepFear}
+                              onChange={(e) =>
+                                onUpdateCharacter(activeCharacter.id, {
+                                  deepFear: e.target.value,
+                                })
+                              }
+                              placeholder="What do they avoid at all costs?"
+                              className="w-full resize-none rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs leading-relaxed text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+                            />
+                          </div>
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                            Moral Compass / Core Belief
+                          </label>
+                          <input
+                            type="text"
+                            value={activeCharacter.moralCompass}
+                            onChange={(e) =>
+                              onUpdateCharacter(activeCharacter.id, {
+                                moralCompass: e.target.value,
+                              })
+                            }
+                            placeholder="What rule do they justify their actions by?"
+                            className="w-full rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+                          />
+                        </div>
+                      </div>
+
+                      {/* Column 2: Codex Guardrails & Voice */}
+                      <div className="rounded-2xl border border-[#222B3F] bg-[#101522] p-4 sm:p-5 space-y-4">
+                        <div className="flex items-center justify-between">
+                          <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-amber-300">
+                            <ShieldAlert className="h-3.5 w-3.5" />
+                            Codex Guardrails &amp; Voice
+                          </h3>
+                          <span className="text-[11px] text-slate-500">
+                            Used by Character Check
+                          </span>
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                            How They React Under Pressure
+                          </label>
+                          <textarea
+                            rows={3}
+                            value={activeCharacter.underPressure}
+                            onChange={(e) =>
+                              onUpdateCharacter(activeCharacter.id, {
+                                underPressure: e.target.value,
+                              })
+                            }
+                            placeholder="When cornered, accused, or exhausted, do they freeze, deflect with humor, get hyper-formal, or lash out?"
+                            className="w-full resize-none rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs leading-relaxed text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-medium text-rose-300/90 mb-1">
+                            Lines They Won&apos;t Cross / Hard Triggers
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={activeCharacter.linesNeverCrossed}
+                            onChange={(e) =>
+                              onUpdateCharacter(activeCharacter.id, {
+                                linesNeverCrossed: e.target.value,
+                              })
+                            }
+                            placeholder="Actions that would break their identity unless a major arc shift happens first..."
+                            className="w-full resize-none rounded-xl border border-rose-500/25 bg-[#0B0F18] px-3 py-2 text-xs leading-relaxed text-slate-200 placeholder:text-slate-500 focus:border-rose-400 focus:outline-none"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                            Voice, Cadence &amp; Dialogue Tells
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={activeCharacter.voiceNotes}
+                            onChange={(e) =>
+                              onUpdateCharacter(activeCharacter.id, { voiceNotes: e.target.value })
+                            }
+                            placeholder="Sentence length, recurring metaphors, speech habits..."
+                            className="w-full resize-none rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs leading-relaxed text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-400 mb-1">
+                            <Quote className="h-3 w-3 text-slate-500" />
+                            Signature Line / Sample Dialogue
+                          </label>
+                          <input
+                            type="text"
+                            value={activeCharacter.sampleQuote}
+                            onChange={(e) =>
+                              onUpdateCharacter(activeCharacter.id, {
+                                sampleQuote: e.target.value,
+                              })
+                            }
+                            placeholder="A line that sounds unmistakably like them..."
+                            className="w-full rounded-xl border border-[#242E44] bg-[#0B0F18] px-3.5 py-2 font-serif italic text-sm text-slate-100 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    </section>
+
+                    {/* Character Arc Trajectory */}
+                    <section className="rounded-2xl border border-[#222B3F] bg-[#101522] p-4 sm:p-5 space-y-3">
+                      <h3 className="text-xs font-semibold uppercase tracking-wider text-sky-300">
+                        Character Arc Trajectory
+                      </h3>
+                      <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                            1. Starting State
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={activeCharacter.arcStart}
+                            onChange={(e) =>
+                              onUpdateCharacter(activeCharacter.id, { arcStart: e.target.value })
+                            }
+                            placeholder="Who are they when the story opens?"
+                            className="w-full resize-none rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs leading-relaxed text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                            2. Midpoint / Turning Point
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={activeCharacter.arcMidpoint}
+                            onChange={(e) =>
+                              onUpdateCharacter(activeCharacter.id, {
+                                arcMidpoint: e.target.value,
+                              })
+                            }
+                            placeholder="What forces their worldview to crack?"
+                            className="w-full resize-none rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs leading-relaxed text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                            3. Resolution State
+                          </label>
+                          <textarea
+                            rows={2}
+                            value={activeCharacter.arcEnd}
+                            onChange={(e) =>
+                              onUpdateCharacter(activeCharacter.id, { arcEnd: e.target.value })
+                            }
+                            placeholder="Who have they become (or failed to become) by the end?"
+                            className="w-full resize-none rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs leading-relaxed text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+                          />
+                        </div>
+                      </div>
+                    </section>
+
+                    {/* Relationships & Plot Appearances */}
+                    <section className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                      <div className="rounded-2xl border border-[#222B3F] bg-[#101522] p-4 sm:p-5 space-y-3.5">
+                        <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-300">
+                          <Link2 className="h-3.5 w-3.5 text-indigo-400" />
+                          Relationships ({activeCharacter.relationships.length})
+                        </h3>
+
+                        {activeCharacter.relationships.length > 0 && (
+                          <div className="space-y-2">
+                            {activeCharacter.relationships.map((rel) => {
+                              const target = story.characters.find(
+                                (c) => c.id === rel.targetCharacterId,
+                              );
+                              return (
+                                <div
+                                  key={rel.id}
+                                  className="flex items-start justify-between gap-2 rounded-xl border border-[#1E263A] bg-[#0B0F18] p-3"
+                                >
+                                  <div className="space-y-0.5 min-w-0">
+                                    <div className="flex flex-wrap items-center gap-2">
+                                      {target ? (
+                                        <CharacterAvatar character={target} size="xs" />
+                                      ) : (
+                                        <span className="h-2 w-2 rounded-full bg-slate-400 shrink-0" />
+                                      )}
+                                      <span className="text-xs font-semibold text-slate-100">
+                                        {target?.name ?? "Unknown Character"}
+                                      </span>
+                                      <span className="rounded bg-[#171F30] px-1.5 py-0.5 text-[10px] text-indigo-300">
+                                        {rel.label}
+                                      </span>
+                                    </div>
+                                    {rel.dynamic && (
+                                      <p className="text-xs text-slate-400 pl-6">{rel.dynamic}</p>
+                                    )}
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={() => removeRelationship(rel.id)}
+                                    aria-label="Remove relationship"
+                                    className="rounded p-1.5 text-slate-500 hover:bg-slate-800 hover:text-rose-300"
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+
+                        {otherCharacters.length > 0 ? (
+                          <form
+                            onSubmit={addRelationship}
+                            className="rounded-xl border border-[#1E263A] bg-[#0C101A] p-3 space-y-2"
+                          >
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              <select
+                                value={relTargetId}
+                                onChange={(e) => setRelTargetId(e.target.value)}
+                                className="rounded-lg border border-[#242E44] bg-[#131926] px-2.5 py-2 text-xs text-slate-200 focus:border-indigo-400 focus:outline-none"
+                              >
+                                <option value="">Link character...</option>
+                                {otherCharacters.map((c) => (
+                                  <option key={c.id} value={c.id}>
+                                    {c.name || "Unnamed"}
+                                  </option>
+                                ))}
+                              </select>
+                              <input
+                                type="text"
+                                value={relLabel}
+                                onChange={(e) => setRelLabel(e.target.value)}
+                                placeholder="Role (e.g. Rival, Mentor)"
+                                className="rounded-lg border border-[#242E44] bg-[#131926] px-2.5 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+                              />
+                            </div>
+                            <div className="flex gap-2">
+                              <input
+                                type="text"
+                                value={relDynamic}
+                                onChange={(e) => setRelDynamic(e.target.value)}
+                                placeholder="Tension or emotional dynamic..."
+                                className="flex-1 min-w-0 rounded-lg border border-[#242E44] bg-[#131926] px-2.5 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+                              />
+                              <button
+                                type="submit"
+                                disabled={!relTargetId || !relLabel.trim()}
+                                className="rounded-lg bg-indigo-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-40 transition-colors shrink-0"
+                              >
+                                Link
                               </button>
                             </div>
-                            {beat?.arcShift ? (
-                              <p className="text-xs text-slate-300 pl-6">{beat.arcShift}</p>
-                            ) : (
-                              <p className="text-xs text-slate-500 pl-6 line-clamp-1">
-                                {node.summary || "No arc shift note yet."}
-                              </p>
-                            )}
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </div>
+                          </form>
+                        ) : (
+                          <p className="text-xs text-slate-500">
+                            Add another character to map relationships.
+                          </p>
+                        )}
+                      </div>
 
-              {/* Freeform Writer Notes */}
-              <div className="rounded-2xl border border-[#222B3F] bg-[#101522] p-4 sm:p-5 space-y-2">
-                <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
-                  Character Tells, Backstory &amp; Miscellaneous Notes
-                </label>
-                <textarea
-                  rows={3}
-                  value={activeCharacter.notes}
-                  onChange={(e) => onUpdateCharacter(activeCharacter.id, { notes: e.target.value })}
-                  placeholder="Physical mannerisms, secrets, props they carry, research details..."
-                  className="w-full resize-none rounded-xl border border-[#242E44] bg-[#0B0F18] px-3.5 py-2.5 text-xs leading-relaxed text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
-                />
+                      {/* Plot Flow Appearances */}
+                      <div className="rounded-2xl border border-[#222B3F] bg-[#101522] p-4 sm:p-5 space-y-3.5">
+                        <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-300">
+                          Plot Flow Thread ({characterAppearances.length}{" "}
+                          {characterAppearances.length === 1 ? "scene" : "scenes"})
+                        </h3>
+                        {characterAppearances.length === 0 ? (
+                          <p className="rounded-xl border border-dashed border-[#242E44] p-4 text-xs text-slate-500">
+                            Not tagged in any plot nodes yet. Select a node in Plot Flow to add{" "}
+                            {activeCharacter.name || "this character"} to a scene.
+                          </p>
+                        ) : (
+                          <div className="space-y-2">
+                            {characterAppearances.map((node, index) => {
+                              const beat = node.characterBeats[activeCharacter.id];
+                              const beatMeta = BEAT_TYPE_META[node.beatType];
+                              return (
+                                <div
+                                  key={node.id}
+                                  className="rounded-xl border border-[#1E263A] bg-[#0B0F18] p-3 space-y-1.5"
+                                >
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <span className="font-mono text-[10px] text-slate-500">
+                                        {String(index + 1).padStart(2, "0")}
+                                      </span>
+                                      <span
+                                        className={`rounded border px-1.5 py-0.5 text-[9px] font-semibold uppercase ${beatMeta.bgClass} ${beatMeta.textClass} ${beatMeta.borderClass}`}
+                                      >
+                                        {beatMeta.label}
+                                      </span>
+                                      <span className="truncate text-xs font-semibold text-slate-100">
+                                        {node.title}
+                                      </span>
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => onJumpToNode(node.id)}
+                                      className="inline-flex items-center gap-0.5 text-xs font-medium text-indigo-300 hover:text-indigo-200 shrink-0"
+                                    >
+                                      Open
+                                      <ArrowUpRight className="h-3.5 w-3.5" />
+                                    </button>
+                                  </div>
+                                  {beat?.arcShift ? (
+                                    <p className="text-xs text-slate-300 pl-6">{beat.arcShift}</p>
+                                  ) : (
+                                    <p className="text-xs text-slate-500 pl-6 line-clamp-1">
+                                      {node.summary || "No arc shift note yet."}
+                                    </p>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </section>
+
+                    {/* Miscellaneous Notes */}
+                    <section className="rounded-2xl border border-[#222B3F] bg-[#101522] p-4 sm:p-5 space-y-2">
+                      <label className="block text-xs font-semibold uppercase tracking-wider text-slate-300">
+                        Character Tells, Backstory &amp; Miscellaneous Notes
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={activeCharacter.notes}
+                        onChange={(e) =>
+                          onUpdateCharacter(activeCharacter.id, { notes: e.target.value })
+                        }
+                        placeholder="Physical mannerisms, secrets, props they carry, research details..."
+                        className="w-full resize-none rounded-xl border border-[#242E44] bg-[#0B0F18] px-3.5 py-2.5 text-xs leading-relaxed text-slate-200 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
+                      />
+                    </section>
+                  </>
+                )}
               </div>
-            </section>
-          </div>
+            </div>
+          </>
         )}
       </div>
     </div>

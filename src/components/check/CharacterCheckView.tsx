@@ -17,6 +17,8 @@ import {
 } from "lucide-react";
 import { CharacterAvatar } from "@/components/codex/CharacterAvatar";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
+import type { ApiUsageEvent } from "@/lib/api-usage";
+import { recordClientUsageEvent } from "@/lib/api-usage-client";
 import { VERDICT_META } from "@/lib/constants";
 import { ENNEAGRAM_TYPES, formatEnneagramBadge } from "@/lib/enneagram";
 import { getUpstreamNodes, orderNodesTopologically } from "@/lib/graph";
@@ -202,7 +204,12 @@ export function CharacterCheckView({
       const payload = (await response.json()) as {
         result?: AiCritiqueResult;
         error?: string;
+        usageEvent?: ApiUsageEvent;
       };
+
+      if (payload.usageEvent) {
+        recordClientUsageEvent(payload.usageEvent);
+      }
 
       if (!response.ok || !payload.result) {
         setAiError(payload.error ?? "AI critique failed.");

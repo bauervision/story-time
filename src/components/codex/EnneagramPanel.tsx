@@ -70,9 +70,6 @@ export function EnneagramPanel({ character, onUpdateCharacter }: EnneagramPanelP
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="space-y-0.5">
           <div className="flex items-center gap-2">
-            <span className="inline-flex h-5 w-5 items-center justify-center rounded-md bg-indigo-500/20 font-mono text-[11px] font-bold text-indigo-300">
-              2
-            </span>
             <h3 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-indigo-300">
               <Brain className="h-3.5 w-3.5" />
               Personality — The Enneagram
