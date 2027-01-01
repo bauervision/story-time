@@ -20,6 +20,7 @@ import {
   Wand2,
 } from "lucide-react";
 import { StageMarkupCanvas } from "@/components/codex/StageMarkupCanvas";
+import { StageRenderOverlay } from "@/components/codex/StageRenderOverlay";
 import { ZoomableImage } from "@/components/codex/ZoomableImage";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { Modal } from "@/components/ui/Modal";
@@ -283,6 +284,12 @@ export function CharacterStagePanel({
               <span className="truncate text-xs font-semibold text-slate-100">
                 {activeVersion.label || character.name || "Active Look"}
               </span>
+              {stageRenderStatus.generating && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-sky-400/45 bg-sky-500/20 px-1.5 py-0.5 text-[9px] font-semibold text-sky-200 shrink-0">
+                  <span className="h-1.5 w-1.5 rounded-full bg-sky-300 animate-ping" />
+                  Live
+                </span>
+              )}
             </>
           ) : (
             <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
@@ -428,34 +435,44 @@ export function CharacterStagePanel({
         }
         className="relative flex-1 min-h-0 w-full p-2 flex items-center justify-center overflow-hidden bg-[#0A0E16]"
       >
+        <StageRenderOverlay
+          generating={stageRenderStatus.generating}
+          statusText={stageRenderStatus.generatingStatus}
+        />
         {displayedStageSrc ? (
-          onChangeMarkupGuide ? (
-            <StageMarkupCanvas
-              imageSrc={displayedStageSrc}
-              imageAlt={`${character.name || "Character"} full-height render (${activeVersion?.version})`}
-              drawing={markupDrawMode}
-              hasExternalGuide={hasMarkupGuide}
-              onDoneDrawing={() => {
-                if (markupDrawMode && onToggleMarkupDrawMode) onToggleMarkupDrawMode();
-              }}
-              onOpenLightbox={() => setLightboxOpen(true)}
-              onChangeGuideComposite={onChangeMarkupGuide}
-            />
-          ) : (
-            <button
-              type="button"
-              onClick={() => setLightboxOpen(true)}
-              title="Click to zoom & inspect full-size"
-              className="flex h-full w-full items-center justify-center rounded-xl overflow-hidden focus:outline-none group"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={displayedStageSrc}
-                alt={`${character.name || "Character"} full-height render (${activeVersion?.version})`}
-                className="h-full w-full object-contain rounded-xl transition-transform duration-150 group-hover:scale-[1.01]"
+          <div
+            className={`flex h-full w-full items-center justify-center transition-all duration-300 ${
+              stageRenderStatus.generating ? "opacity-65 scale-[0.985]" : "opacity-100 scale-100"
+            }`}
+          >
+            {onChangeMarkupGuide ? (
+              <StageMarkupCanvas
+                imageSrc={displayedStageSrc}
+                imageAlt={`${character.name || "Character"} full-height render (${activeVersion?.version})`}
+                drawing={markupDrawMode}
+                hasExternalGuide={hasMarkupGuide}
+                onDoneDrawing={() => {
+                  if (markupDrawMode && onToggleMarkupDrawMode) onToggleMarkupDrawMode();
+                }}
+                onOpenLightbox={() => setLightboxOpen(true)}
+                onChangeGuideComposite={onChangeMarkupGuide}
               />
-            </button>
-          )
+            ) : (
+              <button
+                type="button"
+                onClick={() => setLightboxOpen(true)}
+                title="Click to zoom & inspect full-size"
+                className="flex h-full w-full items-center justify-center rounded-xl overflow-hidden focus:outline-none group"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={displayedStageSrc}
+                  alt={`${character.name || "Character"} full-height render (${activeVersion?.version})`}
+                  className="h-full w-full object-contain rounded-xl transition-transform duration-150 group-hover:scale-[1.01]"
+                />
+              </button>
+            )}
+          </div>
         ) : (
           <div className="flex h-full w-full flex-col rounded-2xl border border-dashed border-[#222B3F] bg-[#0B0F18]/70 p-3.5 overflow-hidden">
             {/* Compact Top Header + Live Readiness Pills */}

@@ -414,7 +414,7 @@ export const LOOK_FRAMING_META: Record<
     label: "Full Body (Head-to-Toe)",
     shortLabel: "Full Body",
     promptCue:
-      "FULL-BODY standing character view from the top of the head all the way down to boots/shoes touching the ground, centered with comfortable margin above the head and below the feet (do NOT crop knees, shins, feet, or hands)",
+      "WIDE FULL-LENGTH HEAD-TO-TOE STANDING SHOT: show the character's ENTIRE body from the crown of the head all the way down to the soles of BOTH shoes/boots, occupying ~84% of the vertical frame height with ~8% empty studio space above the head and ~8% empty studio space below the feet. BOTH KNEES, SHINS, ANKLES, AND SHOES/BOOTS MUST BE 100% VISIBLE INSIDE THE FRAME — STRICTLY NEVER crop at the waist, hips, mid-thigh, knees, or ankles (even if the wardrobe field only specifies a top/shirt, complete the outfit naturally with world-appropriate lower garments and footwear so the full standing body is shown head-to-toe)",
   },
   three_quarter: {
     label: "3/4 Body",
@@ -883,6 +883,14 @@ export function buildCharacterLookPrompt(params: {
   );
   if (spatialGuide) {
     lines.push(spatialGuide);
+  }
+
+  if ((spec.framing ?? "full_body") === "full_body") {
+    lines.push(
+      isCreature
+        ? "FINAL FULL-BODY FRAMING CHECK: Pull the camera back far enough so the ENTIRE creature — head/horns to paws/claws/tail tip — fits cleanly inside the frame with comfortable breathing room above and below."
+        : "FINAL FULL-BODY FRAMING CHECK: Pull the camera back to a wide full-length shot so the ENTIRE standing character from top of head down to the soles of BOTH boots/shoes is 100% visible with empty background margin above the head and beneath both feet — NEVER return a thigh-up, waist-up, or knee-cropped portrait.",
+    );
   }
 
   return lines.join("\n\n");

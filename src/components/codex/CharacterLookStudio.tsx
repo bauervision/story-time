@@ -25,6 +25,7 @@ import {
   Wand2,
   X,
 } from "lucide-react";
+import { StageRenderOverlay } from "@/components/codex/StageRenderOverlay";
 import { formatUsd, getModelPricing, type ApiUsageEvent } from "@/lib/api-usage";
 import {
   API_USAGE_UPDATED_EVENT,
@@ -1139,13 +1140,16 @@ export function CharacterLookStudio({
               className={`${stageOpenOnDesktop ? "xl:hidden" : "xl:col-span-4"} flex flex-col gap-2.5`}
             >
               <div className="relative aspect-[3/4] max-h-[58dvh] w-full overflow-hidden rounded-2xl border border-[#242F47] bg-[#070A11] flex items-center justify-center">
+                <StageRenderOverlay generating={generating} statusText={generatingStatus} />
                 {activeImageSrc ? (
                   <>
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img
                       src={activeImageSrc}
                       alt={`${character.name} active look (${activeVersion?.version})`}
-                      className="h-full w-full object-contain"
+                      className={`h-full w-full object-contain transition-opacity duration-300 ${
+                        generating ? "opacity-65" : "opacity-100"
+                      }`}
                     />
                     {activeVersion && (
                       <div className="absolute top-2 right-2 flex items-center gap-1">
