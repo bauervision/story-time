@@ -193,6 +193,7 @@ export interface CharacterProfile {
   lookSpec: CharacterLookSpec;
   lookVersions: CharacterLookVersion[];
   activeLookVersionId: string | null;
+  lockedWardrobeVersionId?: string | null;
   traits: string[];
   temperament: string;
   coreDesire: string;

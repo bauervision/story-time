@@ -294,6 +294,9 @@ export function CharacterCodexView({
     onUpdateCharacter(activeCharacter.id, {
       lookVersions: remaining,
       activeLookVersionId: nextActive,
+      ...(activeCharacter.lockedWardrobeVersionId === deleted.id
+        ? { lockedWardrobeVersionId: null }
+        : {}),
     });
     setRemixRefs((prev) => prev.filter((r) => r.versionId !== deleted.id));
   }
@@ -565,6 +568,13 @@ export function CharacterCodexView({
                   );
                 }
               : undefined
+          }
+          lockedWardrobeVersionId={activeCharacter.lockedWardrobeVersionId ?? null}
+          onToggleLockWardrobe={(ver) =>
+            onUpdateCharacter(activeCharacter.id, {
+              lockedWardrobeVersionId:
+                activeCharacter.lockedWardrobeVersionId === ver.id ? null : ver.id,
+            })
           }
           markupDrawMode={markupDrawMode}
           hasMarkupGuide={Boolean(markupGuideDataUrl)}

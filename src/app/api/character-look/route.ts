@@ -3,7 +3,12 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { extractGeminiUsage, type ApiUsageEvent } from "@/lib/api-usage";
 import { appendServerUsageEvent, computeKeyFingerprint } from "@/lib/api-usage-server";
-import { buildCharacterLookPrompt } from "@/lib/enneagram";
+import {
+  buildCharacterLookPrompt,
+  isAntagonistAlignedRole,
+  LOOK_CAMERA_VIEW_META,
+  LOOK_POSE_META,
+} from "@/lib/enneagram";
 import type {
   CharacterRole,
   EnneagramInstinct,
@@ -181,6 +186,14 @@ const lookRequestSchema = z.object({
     })
     .nullable()
     .optional(),
+  wardrobeReference: z
+    .object({
+      versionId: z.string().max(80),
+      versionLabel: z.string().max(40),
+      imageDataUrl: z.string().max(4_500_000).nullable().optional(),
+    })
+    .nullable()
+    .optional(),
   markupGuideImageDataUrl: z.string().max(2_500_000).nullable().optional(),
   remixRefs: z
     .array(
@@ -291,6 +304,7 @@ export async function POST(request: Request) {
     worldStyleReference,
     castStyleAnchor,
     baseReference,
+    wardrobeReference,
     markupGuideImageDataUrl,
   } = parsed.data;
   const normalizedWorld: StoryWorld | null = world
@@ -359,6 +373,10 @@ export async function POST(request: Request) {
             isRestyle: castStyleAnchor.isRestyle,
           }
         : null,
+    lockedWardrobe:
+      wardrobeReference?.imageDataUrl && !baseReference?.imageDataUrl
+        ? { versionLabel: wardrobeReference.versionLabel }
+        : null,
     hasMarkupGuide: Boolean(markupGuideImageDataUrl),
   });
 
@@ -397,9 +415,13 @@ export async function POST(request: Request) {
     }
   }
 
-  // Attach World Visual Style Reference only when no Cast Style Anchor image is already locking the pipeline
+  // Attach World Visual Style Reference only when no Cast Style Anchor AND no Locked Wardrobe image is already locking the pipeline
   let attachedWorldStyleRef = false;
-  if (!attachedCastStyleAnchor && worldStyleReference?.imageDataUrl) {
+  if (
+    !attachedCastStyleAnchor &&
+    !(wardrobeReference?.imageDataUrl && !baseReference?.imageDataUrl) &&
+    worldStyleReference?.imageDataUrl
+  ) {
     const parsedStyleRef = parseDataUrl(worldStyleReference.imageDataUrl);
     if (parsedStyleRef) {
       attachedWorldStyleRef = true;
@@ -418,17 +440,49 @@ export async function POST(request: Request) {
     }
   }
 
-  // Attach Base Reference image when directing an iterative update, cast restyle, or 3D turnaround angle
+  // Attach Locked Wardrobe Reference image when doing a Fresh pass while preserving an exact approved outfit
+  const resolvedViewForCaption: LookCameraView =
+    spec.cameraView === "three_quarter_turn"
+      ? isAntagonistAlignedRole(character.role as CharacterRole)
+        ? "three_quarter_left"
+        : "three_quarter_right"
+      : (spec.cameraView as LookCameraView);
+  const targetViewCaption = LOOK_CAMERA_VIEW_META[resolvedViewForCaption]?.label ?? spec.cameraView;
+  const targetPoseCaption = LOOK_POSE_META[spec.pose as LookPose]?.label ?? spec.pose;
+
+  let attachedWardrobeRef = false;
+  if (!baseReference?.imageDataUrl && wardrobeReference?.imageDataUrl) {
+    const parsedWardrobe = parseDataUrl(wardrobeReference.imageDataUrl);
+    if (parsedWardrobe) {
+      attachedWardrobeRef = true;
+      parts.push({
+        text: `LOCKED WARDROBE REFERENCE IMAGE [${wardrobeReference.versionLabel}] — 100% VERBATIM OUTFIT LOCK + FRESH POSE RE-STAGING: Copy EVERY SINGLE garment piece from [${wardrobeReference.versionLabel}] identically (exact closed/wrapped front construction — NEVER open a closed wrap into an open coat; exact colors & embroidery — NEVER shift teal/green to purple; exact waist sash, layered sleeves/bracers, brass chain & pouch, trousers, and boots) and keep the exact artistic rendering style & character likeness. CRITICAL POSE BREAK: Completely DISCARD [${wardrobeReference.versionLabel}]'s old pose and camera angle — re-stage the entire figure freshly into "${targetViewCaption}" (${targetPoseCaption}) with a clear 30–35° body turn and direct soulful eye contact with the camera!`,
+      });
+      parts.push({
+        inlineData: {
+          mimeType: parsedWardrobe.mimeType,
+          data: parsedWardrobe.data,
+        },
+      });
+    }
+  }
+
+  // Attach Base Reference image when directing an iterative update, cast restyle, or 3D turnaround/re-pose
   if (baseReference?.imageDataUrl) {
     const parsedBase = parseDataUrl(baseReference.imageDataUrl);
     if (parsedBase) {
+      const isHeroRotate =
+        resolvedViewForCaption === "three_quarter_right" ||
+        resolvedViewForCaption === "three_quarter_left";
       parts.push({
         text:
           attachedCastStyleAnchor && castStyleAnchor?.isRestyle
             ? `Base Reference Image [${baseReference.versionLabel}] — TARGET CHARACTER DESIGN TO PRESERVE: Keep this character's exact identity, face structure, age, hair, build, and outfit/gear, while COMPLETELY repainting them into the exact artistic rendering style and studio lighting of the Cast Style Anchor image above.${editInstruction?.trim() ? ` Also apply: ${editInstruction.trim()}` : ""}`
             : editInstruction?.trim()
               ? `Base Reference Image [${baseReference.versionLabel}] — keep this character's exact identity and apply the requested edit: ${editInstruction.trim()}`
-              : `Base Reference Image [${baseReference.versionLabel}] — keep this character's exact identity, face, hair, build, and outfit while rendering the requested turnaround view/pose.`,
+              : isHeroRotate
+                ? `Base Reference Image [${baseReference.versionLabel}] — MANDATORY 35° CAMERA ROTATION & RE-POSE (DO NOT RETURN A STRAIGHT-ON FRONT COPY!): Keep this character's exact identity, face, hair, artistic rendering style, and 100% verbatim outfit/accessories from [${baseReference.versionLabel}], BUT PHYSICALLY ROTATE THEIR ENTIRE BODY 35 DEGREES TO THE ${resolvedViewForCaption === "three_quarter_right" ? "VIEWER'S RIGHT (left shoulder clearly closer to camera, right shoulder receding back)" : "VIEWER'S LEFT (right shoulder clearly closer to camera, left shoulder receding back)"} into a natural, grounded 3/4 hero stance (${targetPoseCaption}) with weight shifted onto one leg and head turned toward the camera making direct soulful eye contact!`
+                : `Base Reference Image [${baseReference.versionLabel}] — MANDATORY TURNAROUND ROTATION TO "${targetViewCaption}" (${targetPoseCaption}): Keep this character's exact identity, face, hair, artistic style, and 100% verbatim outfit from [${baseReference.versionLabel}], rotated cleanly into "${targetViewCaption}" (${targetPoseCaption}) — do NOT copy the old camera angle of [${baseReference.versionLabel}].`,
       });
       parts.push({
         inlineData: {
@@ -484,6 +538,7 @@ export async function POST(request: Request) {
   const referenceImagesCount =
     (attachedCastStyleAnchor ? 1 : 0) +
     (attachedWorldStyleRef ? 1 : 0) +
+    (attachedWardrobeRef ? 1 : 0) +
     (baseReference?.imageDataUrl ? 1 : 0) +
     (attachedMarkupGuide ? 1 : 0) +
     remixRefs.filter((r) => Boolean(r.imageDataUrl)).length;

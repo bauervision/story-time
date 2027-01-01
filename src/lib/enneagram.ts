@@ -463,25 +463,25 @@ export const LOOK_CAMERA_VIEW_META: Record<
     label: "Hero 3/4 Overview (Auto: Right=Hero / Left=Antag)",
     shortLabel: "3/4 Hero",
     promptCue:
-      "Confident subtle 3/4 hero character-design overview (~18–25 degree torso angle showing silhouette depth, relaxed natural weight shift with one boot planted slightly ahead, head and eyes turned naturally toward the camera)",
+      "Clear, unmistakable 30–35 degree THREE-QUARTER hero character-design stance (torso, shoulders, hips, and boots clearly angled diagonally — NOT squared-off straight-on — with weight settled naturally on the back leg and one boot stepped slightly forward), while the head turns back toward the lens so BOTH EYES lock DIRECTLY into the camera in intense, soulful, unbroken eye contact",
   },
   three_quarter_right: {
     label: "Hero 3/4 — Right-Biased",
     shortLabel: "3/4 Right",
     promptCue:
-      "Confident subtle RIGHT-BIASED 3/4 hero character-design overview: torso and shoulders angled ~18–25 degrees toward the VIEWER'S RIGHT (character's left side angled slightly forward showing natural silhouette depth, weight settled naturally with one boot slightly forward toward viewer's right, head and gaze turned cleanly toward the camera)",
+      "CLEAR, UNMISTAKABLE 30–35 DEGREE RIGHT-BIASED THREE-QUARTER HERO STANCE: torso, chest, hips, and both boots are visibly angled ~30–35 degrees toward the VIEWER'S RIGHT (so the shoulder on the viewer's LEFT is clearly closer to the camera and the shoulder on the viewer's RIGHT recedes further back in 3D depth — STRICTLY NOT squared-off straight-on front view!), weight shifted naturally with one boot stepped slightly forward toward viewer's right, while the head turns toward the camera and BOTH EYES lock DIRECTLY into the lens with expressive, soulful, unbroken eye contact",
   },
   three_quarter_left: {
     label: "Hero 3/4 — Left-Biased",
     shortLabel: "3/4 Left",
     promptCue:
-      "Commanding subtle LEFT-BIASED 3/4 hero character-design overview: torso and shoulders angled ~18–25 degrees toward the VIEWER'S LEFT (character's right side angled slightly forward showing natural silhouette depth, weight settled naturally with one boot slightly forward toward viewer's left, head and gaze turned sharply toward the camera)",
+      "CLEAR, UNMISTAKABLE 30–35 DEGREE LEFT-BIASED THREE-QUARTER HERO STANCE: torso, chest, hips, and both boots are visibly angled ~30–35 degrees toward the VIEWER'S LEFT (so the shoulder on the viewer's RIGHT is clearly closer to the camera and the shoulder on the viewer's LEFT recedes further back in 3D depth — STRICTLY NOT squared-off straight-on front view!), weight shifted naturally with one boot stepped slightly forward toward viewer's left, while the head turns toward the camera and BOTH EYES lock DIRECTLY into the lens with piercing, soulful, unbroken eye contact",
   },
   front: {
     label: "Front View (Strict Orthographic)",
     shortLabel: "Front",
     promptCue:
-      "STRICT straight-on symmetrical eye-level FRONT view: face, chest, both shoulders (level and parallel to the camera), hips, knees, and BOTH feet pointing directly forward toward the camera — NOT a 3/4 turn, NOT angled 45 degrees",
+      "STRICT straight-on symmetrical eye-level FRONT view: face, chest, both shoulders (level and parallel to the camera), hips, knees, and BOTH feet pointing directly forward toward the camera — NOT a 3/4 turn, NOT angled 45 degrees — with BOTH EYES locked directly into the camera lens in clear, soulful eye contact",
   },
   side_left: {
     label: "Left Side Profile (90°)",
@@ -697,6 +697,7 @@ export function buildCharacterLookPrompt(params: {
     blendMode?: "override" | "blend";
   } | null;
   castStyleAnchor?: { name?: string; notes?: string; isRestyle?: boolean } | null;
+  lockedWardrobe?: { versionLabel: string } | null;
   hasMarkupGuide?: boolean;
 }): string {
   const {
@@ -710,6 +711,7 @@ export function buildCharacterLookPrompt(params: {
     baseVersionLabel,
     customStyleReference,
     castStyleAnchor,
+    lockedWardrobe,
     hasMarkupGuide,
   } = params;
   const styleMeta = LOOK_ART_STYLE_META[spec.artStyle] ?? LOOK_ART_STYLE_META.cinematic_portrait;
@@ -822,8 +824,14 @@ export function buildCharacterLookPrompt(params: {
       }\nCRITICAL QUALITY RULE: Re-render from scratch at maximum crisp high-definition clarity while preserving the exact artistic medium and texture of [${baseVersionLabel}]. Do NOT copy any softness, haze, washed-out contrast, compression blur, or corner light flares from the reference image.`,
     );
   } else if (baseVersionLabel) {
+    const isHeroTurnTarget =
+      resolvedCameraView === "three_quarter_right" || resolvedCameraView === "three_quarter_left";
     lines.push(
-      `STRICT CHARACTER TURNAROUND CONSISTENCY FROM ATTACHED BASE IMAGE [${baseVersionLabel}]:\nRender the exact same character (identical face, hair, body build, proportions, height, artistic style, and clothing/gear) shown in [${baseVersionLabel}], rotated/posed strictly to match the Framing, Camera View, Pose, and Background specified above.\nCRITICAL QUALITY RULE: Re-render cleanly at maximum crisp high-definition clarity matching the exact artistic medium of [${baseVersionLabel}]. Do NOT copy haze, blur, or corner artifacts from the reference image.`,
+      `STRICT CHARACTER TURNAROUND & RE-POSE FROM ATTACHED BASE IMAGE [${baseVersionLabel}]:\nRender the EXACT same character (identical face, hair, body build, proportions, artistic rendering style, and every garment/accessory detail) shown in [${baseVersionLabel}], actively re-posed and rotated to match the Framing, Camera View, Pose, and Background specified above.${
+        isHeroTurnTarget
+          ? `\nMANDATORY RE-STAGING RULE: Do NOT freeze or copy the stiff symmetrical straight-on posture or pixel silhouette of [${baseVersionLabel}]! Physically ROTATE the character's entire torso, shoulders, hips, arms, and boots a full 30–35 degrees into the requested ${resolvedCameraView === "three_quarter_right" ? "RIGHT-BIASED" : "LEFT-BIASED"} 3/4 hero stance (one shoulder clearly closer to the camera, the opposite shoulder receding back, natural weight shift onto one leg) while keeping their head turned toward the lens with direct eye contact.`
+          : ""
+      }\nCRITICAL QUALITY RULE: Re-render cleanly at maximum crisp high-definition clarity matching the exact artistic medium of [${baseVersionLabel}]. Do NOT copy haze, blur, or corner artifacts from the reference image.`,
     );
   } else if (hasCastStyleAnchor) {
     lines.push(
@@ -849,7 +857,14 @@ export function buildCharacterLookPrompt(params: {
     );
   }
 
-  if (!isCreature && world?.fashionReferenceNotes?.trim()) {
+  const isTurnaroundOrRepose = Boolean(
+    baseVersionLabel && !editInstruction?.trim() && !isCastRestyle,
+  );
+  const isVerbatimOutfitLocked = Boolean(
+    (lockedWardrobe && !baseVersionLabel) || isTurnaroundOrRepose,
+  );
+
+  if (!isCreature && !isVerbatimOutfitLocked && world?.fashionReferenceNotes?.trim()) {
     const fashionTitle = world.fashionReferenceName?.trim()
       ? ` ["${world.fashionReferenceName.trim()}"]`
       : "";
@@ -884,10 +899,12 @@ export function buildCharacterLookPrompt(params: {
       ? `${isCreature ? "Head, eyes & sensory features" : "Face & features"}: ${spec.faceAndFeatures}`
       : "",
     spec.hair ? `${isCreature ? "Hide, scales, fur, or carapace" : "Hair"}: ${spec.hair}` : "",
-    spec.clothingStyle
+    !isVerbatimOutfitLocked && spec.clothingStyle
       ? `${isCreature ? "Natural armor, harness, or markings" : "Wardrobe"}: ${spec.clothingStyle}`
       : "",
-    spec.distinctiveDetails ? `Distinctive details/props: ${spec.distinctiveDetails}` : "",
+    !isVerbatimOutfitLocked && spec.distinctiveDetails
+      ? `Distinctive details/props: ${spec.distinctiveDetails}`
+      : "",
     spec.backgroundMode === "world_scene" && spec.lightingMood
       ? `Lighting & atmosphere: ${spec.lightingMood}`
       : spec.backgroundMode !== "world_scene"
@@ -897,6 +914,12 @@ export function buildCharacterLookPrompt(params: {
 
   if (physicalParts.length > 0) {
     lines.push(`Visual specifics:\n- ${physicalParts.join("\n- ")}`);
+  }
+
+  if (lockedWardrobe && !baseVersionLabel) {
+    lines.push(
+      `100% VERBATIM LOCKED WARDROBE FROM ATTACHED OUTFIT REFERENCE [${lockedWardrobe.versionLabel}] (HIGHEST PRIORITY FOR ALL CLOTHING & GEAR):\n- EXACT GARMENT FIDELITY: Copy EVERY SINGLE garment piece from [${lockedWardrobe.versionLabel}] identically — exact front closure/wrap construction (if crossed/wrapped closed, KEEP IT CROSSED/WRAPPED CLOSED — do NOT open it into a hanging open coat!), exact fabric colors & patterns (do NOT shift teal/green into purple or alter color balance!), exact embroidery, exact waist sash/belt, exact layered sleeves & bracers, exact chain & pouch placement, exact trousers, and exact boots. ZERO clothing redesigns or substitutions!\n- MANDATORY FRESH POSE & CAMERA RE-STAGING: Completely discard the stiff symmetrical posture and pixel layout of [${lockedWardrobe.versionLabel}]! Re-stage the character fresh into the EXACT Framing, 30–35° Camera View, Pose, and direct camera eye contact specified above.`,
+    );
   }
 
   if (remixRefs.length > 0) {
@@ -934,6 +957,23 @@ export function buildCharacterLookPrompt(params: {
   );
   if (spatialGuide) {
     lines.push(spatialGuide);
+  }
+
+  const isFrontOrHeroCamera =
+    resolvedCameraView === "front" ||
+    resolvedCameraView === "three_quarter_right" ||
+    resolvedCameraView === "three_quarter_left";
+  const userRequestedAvertedGaze =
+    /\b(looking away|eyes closed|averted gaze|staring off|looking down|sideways glance)\b/i.test(
+      `${spec.faceAndFeatures} ${spec.extraPrompt} ${editInstruction ?? ""}`,
+    );
+
+  if (isFrontOrHeroCamera && !userRequestedAvertedGaze) {
+    lines.push(
+      isCreature
+        ? "DIRECT EYE CONTACT LOCK: Head angled toward the camera with eyes locked directly onto the viewer."
+        : "DIRECT EYE CONTACT LOCK: Even with the torso angled in a 3/4 hero stance, turn the head slightly toward the camera so BOTH EYES lock DIRECTLY into the camera lens with clear, soulful, unbroken eye contact — NEVER gazing off-frame or away to the side.",
+    );
   }
 
   if ((spec.framing ?? "full_body") === "full_body") {

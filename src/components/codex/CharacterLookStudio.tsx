@@ -13,6 +13,7 @@ import {
   ImagePlus,
   Layers,
   Loader2,
+  Lock,
   Paintbrush,
   PauseCircle,
   PawPrint,
@@ -303,6 +304,11 @@ export function CharacterLookStudio({
     return activeVersion;
   }, [baseAnchorId, imageVersions, activeVersion]);
 
+  const lockedWardrobeVersion = useMemo(() => {
+    if (!character.lockedWardrobeVersionId) return null;
+    return imageVersions.find((v) => v.id === character.lockedWardrobeVersionId) ?? null;
+  }, [character.lockedWardrobeVersionId, imageVersions]);
+
   const baseChainDepth = useMemo(() => {
     if (!baseVersion) return 0;
     let depth = 0;
@@ -350,6 +356,10 @@ export function CharacterLookStudio({
                 isRestyle: false,
               }
             : null,
+        lockedWardrobe:
+          lockedWardrobeVersion && renderMode === "fresh" && !directEditText.trim()
+            ? { versionLabel: lockedWardrobeVersion.version }
+            : null,
       }),
     [
       character,
@@ -364,6 +374,7 @@ export function CharacterLookStudio({
       renderMode,
       useWorldStyleRef,
       castAnchorActiveForFresh,
+      lockedWardrobeVersion,
     ],
   );
 
@@ -564,6 +575,23 @@ export function CharacterLookStudio({
         }
       }
 
+      let wardrobeReference: {
+        versionId: string;
+        versionLabel: string;
+        imageDataUrl: string | null;
+      } | null = null;
+
+      if (!baseReference && lockedWardrobeVersion) {
+        const outfitImg = await resolveVersionImage(lockedWardrobeVersion);
+        if (outfitImg) {
+          wardrobeReference = {
+            versionId: lockedWardrobeVersion.id,
+            versionLabel: lockedWardrobeVersion.version,
+            imageDataUrl: outfitImg,
+          };
+        }
+      }
+
       const resolvedRemixRefs = await Promise.all(
         remixRefs.map(async (ref) => {
           const match = versions.find((v) => v.id === ref.versionId);
@@ -606,9 +634,11 @@ export function CharacterLookStudio({
               ? `Remix (${remixRefs.length} refs)`
               : attachBase
                 ? `Refine (${effectiveViewShort})`
-                : attachCastAnchorImage
-                  ? `Fresh (${effectiveViewShort} · Cast Anchor)`
-                  : `Clean Fresh (${effectiveViewShort})`;
+                : wardrobeReference
+                  ? `Fresh (${effectiveViewShort} · Outfit ${wardrobeReference.versionLabel})`
+                  : attachCastAnchorImage
+                    ? `Fresh (${effectiveViewShort} · Cast Anchor)`
+                    : `Clean Fresh (${effectiveViewShort})`;
 
       // When Cast Style Anchor image is locking the cast pipeline, send World Style Ref notes text ONLY
       // (zero extra image tokens and no scene-vs-studio style conflict). Otherwise send World Style Ref
@@ -650,6 +680,7 @@ export function CharacterLookStudio({
           worldStyleReference,
           castStyleAnchor: castStyleAnchorPayload,
           baseReference,
+          wardrobeReference,
           markupGuideImageDataUrl: useMarkupGuide && baseReference ? markupGuideDataUrl : null,
         }),
       });
@@ -694,8 +725,20 @@ export function CharacterLookStudio({
                     : `Turnaround (${LOOK_CAMERA_VIEW_META[effectiveSpec.cameraView].shortLabel} · ${LOOK_POSE_META[effectiveSpec.pose].shortLabel})`,
               },
             ]
-          : []),
-        ...remixRefs.filter((r) => r.versionId !== baseReference?.versionId),
+          : wardrobeReference
+            ? [
+                {
+                  versionId: wardrobeReference.versionId,
+                  versionLabel: wardrobeReference.versionLabel,
+                  takeWhat: `Locked outfit from ${wardrobeReference.versionLabel} (${effectiveViewShort})`,
+                },
+              ]
+            : []),
+        ...remixRefs.filter(
+          (r) =>
+            r.versionId !== baseReference?.versionId &&
+            r.versionId !== wardrobeReference?.versionId,
+        ),
       ];
 
       await commitNewVersion({
@@ -838,7 +881,9 @@ export function CharacterLookStudio({
     remixRefs.length > 0
       ? `Render Remix ${nextVersion.version}`
       : renderMode === "fresh"
-        ? `Clean Fresh ${activeViewLabel} ${nextVersion.version}`
+        ? lockedWardrobeVersion
+          ? `Fresh ${activeViewLabel} · Outfit ${lockedWardrobeVersion.version} -> ${nextVersion.version}`
+          : `Clean Fresh ${activeViewLabel} ${nextVersion.version}`
         : `Refine ${baseVersion?.version ?? ""} (${activeViewLabel}) -> ${nextVersion.version}`;
 
   // Expose live render trigger & status to the left Character Stage for the initial v1.0 kick-off
@@ -1077,6 +1122,33 @@ export function CharacterLookStudio({
                       ? `Blend: ${LOOK_ART_STYLE_META[spec.artStyle].shortLabel} + ${world.styleReferenceName || "Custom"}`
                       : `Ref: ${world.styleReferenceName || "Custom"}`}
                   </button>
+                )}
+                {lockedWardrobeVersion && (
+                  <span
+                    title={`Outfit locked to ${lockedWardrobeVersion.version} — Clean Fresh passes keep this exact wardrobe while freely rotating into your chosen 3/4 stance or pose`}
+                    className="inline-flex items-center gap-1 rounded-md border border-fuchsia-400/55 bg-fuchsia-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-fuchsia-100"
+                  >
+                    {lockedWardrobeVersion.thumbnailDataUrl && (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={lockedWardrobeVersion.thumbnailDataUrl}
+                        alt={lockedWardrobeVersion.version}
+                        className="h-3.5 w-3.5 rounded-sm object-cover object-center"
+                      />
+                    )}
+                    <Lock className="h-2.5 w-2.5 text-fuchsia-300" />
+                    Outfit: {lockedWardrobeVersion.version}
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateCharacter(character.id, { lockedWardrobeVersionId: null })
+                      }
+                      title="Unlock outfit"
+                      className="ml-0.5 rounded p-0.5 text-fuchsia-200/80 hover:bg-black/30 hover:text-white"
+                    >
+                      <X className="h-2.5 w-2.5" />
+                    </button>
+                  </span>
                 )}
                 {world.fashionReferenceNotes?.trim() && (
                   <button
@@ -1744,14 +1816,22 @@ export function CharacterLookStudio({
                         ? "Natural Armor, Harness & Markings"
                         : "Wardrobe, Footwear & Silhouette"}
                     </label>
-                    {worldReady && !isCreature && (
-                      <span className="text-[10px] text-slate-500">
-                        Curated for{" "}
-                        {(world.fashionCuratedWardrobe?.length ?? 0) > 0
-                          ? world.fashionReferenceName || "World Fashion"
-                          : worldPreset.shortLabel}{" "}
-                        — click to apply
+                    {lockedWardrobeVersion ? (
+                      <span className="inline-flex items-center gap-1 rounded bg-fuchsia-500/20 border border-fuchsia-400/45 px-1.5 py-0.5 text-[10px] font-semibold text-fuchsia-200">
+                        <Lock className="h-2.5 w-2.5" />
+                        Locked verbatim to {lockedWardrobeVersion.version} (text paused)
                       </span>
+                    ) : (
+                      worldReady &&
+                      !isCreature && (
+                        <span className="text-[10px] text-slate-500">
+                          Curated for{" "}
+                          {(world.fashionCuratedWardrobe?.length ?? 0) > 0
+                            ? world.fashionReferenceName || "World Fashion"
+                            : worldPreset.shortLabel}{" "}
+                          — click to apply
+                        </span>
+                      )
                     )}
                   </div>
                   <input

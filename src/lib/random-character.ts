@@ -998,6 +998,9 @@ export function generateRandomLookSpec(
   const backgroundMode = forceDarkStudio
     ? "no_background"
     : (currentSpec.backgroundMode ?? "no_background");
+  const cameraView = forceDarkStudio
+    ? "three_quarter_turn"
+    : (currentSpec.cameraView ?? "three_quarter_turn");
   const lightingMood = backgroundMode === "world_scene" ? pick(preset.curatedLighting) : "";
 
   if (isCreatureGender(gender)) {
@@ -1007,6 +1010,7 @@ export function generateRandomLookSpec(
     return {
       ...currentSpec,
       backgroundMode,
+      cameraView,
       ageRange: adapted.ageRange,
       buildAndHeight: adapted.buildAndHeight,
       faceAndFeatures: chosen.faceAndFeatures,
@@ -1047,6 +1051,7 @@ export function generateRandomLookSpec(
   return {
     ...currentSpec,
     backgroundMode,
+    cameraView,
     ageRange: pick(AGE_RANGES_BY_GROUP[ageGroup]),
     buildAndHeight: pick(BUILDS_BY_AGE_AND_GENDER[ageGroup][gKey]),
     faceAndFeatures: pick(FACES_BY_AGE_AND_GENDER[ageGroup][gKey]),
@@ -1094,9 +1099,13 @@ export function generateRandomCharacterPatch(
     const backgroundMode = forceDarkStudio
       ? "no_background"
       : (current.lookSpec.backgroundMode ?? "no_background");
+    const cameraView = forceDarkStudio
+      ? "three_quarter_turn"
+      : (current.lookSpec.cameraView ?? "three_quarter_turn");
     const lookSpec: CharacterLookSpec = {
       ...current.lookSpec,
       backgroundMode,
+      cameraView,
       ageRange: adapted.ageRange,
       buildAndHeight: adapted.buildAndHeight,
       faceAndFeatures: chosen.faceAndFeatures,

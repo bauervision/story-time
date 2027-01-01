@@ -9,12 +9,14 @@ import {
   ImagePlus,
   Layers,
   Loader2,
+  Lock,
   Paintbrush,
   PauseCircle,
   PawPrint,
   Pin,
   RefreshCw,
   Scissors,
+  Shirt,
   Sparkles,
   User,
   Wand2,
@@ -83,6 +85,8 @@ interface CharacterStagePanelProps {
   onPinAsCastStyleAnchor?: (version: CharacterLookVersion) => void;
   onClearCastStyleAnchor?: () => void;
   onPinSuggestedCastAnchor?: () => void;
+  lockedWardrobeVersionId?: string | null;
+  onToggleLockWardrobe?: (version: CharacterLookVersion) => void;
   markupDrawMode?: boolean;
   hasMarkupGuide?: boolean;
   onToggleMarkupDrawMode?: () => void;
@@ -139,6 +143,8 @@ export function CharacterStagePanel({
   onPinAsCastStyleAnchor,
   onClearCastStyleAnchor,
   onPinSuggestedCastAnchor,
+  lockedWardrobeVersionId = null,
+  onToggleLockWardrobe,
   markupDrawMode = false,
   hasMarkupGuide = false,
   onToggleMarkupDrawMode,
@@ -829,11 +835,11 @@ export function CharacterStagePanel({
       {versions.length > 0 && (
         <div className="shrink-0 border-t border-[#1A2234] bg-[#0C1019] px-3 py-2 space-y-2">
           {activeVersion && (
-            <div className="flex items-center justify-between gap-1.5">
+            <div className="flex flex-wrap items-center justify-between gap-1.5">
               <span className="font-mono text-[10px] text-slate-400">
-                {versions.length} {versions.length === 1 ? "version" : "versions"}
+                {versions.length} {versions.length === 1 ? "ver" : "vers"}
               </span>
-              <div className="flex items-center gap-1">
+              <div className="flex flex-wrap items-center gap-1">
                 {activeSrc && onPinAsCastStyleAnchor && (
                   <button
                     type="button"
@@ -847,10 +853,10 @@ export function CharacterStagePanel({
                     }}
                     title={
                       castStyleAnchorVersionId === activeVersion.id
-                        ? "Pinned as Cast Style Anchor — all other characters match this render's exact style (click to unpin)"
-                        : "Pin this render as your story's Cast Style Anchor so every other character matches this exact art style & lighting"
+                        ? "Pinned as Cast Style Anchor — other characters match this render's exact art style (click to unpin)"
+                        : "Pin this render as your story's Cast Style Anchor so other characters match this exact art style & lighting"
                     }
-                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                    className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
                       castStyleAnchorVersionId === activeVersion.id
                         ? "border-amber-400/65 bg-amber-500/25 text-amber-100 hover:bg-amber-500/35"
                         : "border-amber-400/35 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20"
@@ -861,13 +867,36 @@ export function CharacterStagePanel({
                     ) : (
                       <Pin className="h-2.5 w-2.5" />
                     )}
-                    {castStyleAnchorVersionId === activeVersion.id ? "Cast Anchor" : "Pin Style"}
+                    {castStyleAnchorVersionId === activeVersion.id ? "Style Anchor" : "Pin Style"}
+                  </button>
+                )}
+                {activeSrc && onToggleLockWardrobe && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleLockWardrobe(activeVersion)}
+                    title={
+                      lockedWardrobeVersionId === activeVersion.id
+                        ? "Wardrobe LOCKED to this version — Clean Fresh passes & new poses preserve this exact outfit while freely re-staging the camera angle (click to unlock)"
+                        : "Lock this exact outfit across Clean Fresh renders, Hero 3/4 angles, and new poses"
+                    }
+                    className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
+                      lockedWardrobeVersionId === activeVersion.id
+                        ? "border-fuchsia-400/70 bg-fuchsia-500/25 text-fuchsia-100 hover:bg-fuchsia-500/35"
+                        : "border-fuchsia-400/35 bg-fuchsia-500/10 text-fuchsia-200 hover:bg-fuchsia-500/20"
+                    }`}
+                  >
+                    {lockedWardrobeVersionId === activeVersion.id ? (
+                      <Lock className="h-2.5 w-2.5 text-fuchsia-300" />
+                    ) : (
+                      <Shirt className="h-2.5 w-2.5 text-fuchsia-300" />
+                    )}
+                    {lockedWardrobeVersionId === activeVersion.id ? "Outfit Locked" : "Lock Outfit"}
                   </button>
                 )}
                 <button
                   type="button"
                   onClick={() => onToggleRemixVersion(activeVersion)}
-                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                  className={`inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
                     activeInRemix
                       ? "border-sky-400/60 bg-sky-500/20 text-sky-200"
                       : "border-indigo-500/35 bg-indigo-500/15 text-indigo-200 hover:bg-indigo-500/25"
@@ -880,10 +909,10 @@ export function CharacterStagePanel({
                   type="button"
                   onClick={() => onLoadSpecsFromVersion(activeVersion)}
                   title="Restore this version's look fields into Look Studio"
-                  className="inline-flex items-center gap-1 rounded-md border border-[#242E44] bg-[#131926] px-2 py-0.5 text-[10px] font-medium text-slate-300 hover:border-slate-500 hover:text-white transition-colors"
+                  className="inline-flex items-center gap-1 rounded-md border border-[#242E44] bg-[#131926] px-1.5 py-0.5 text-[10px] font-medium text-slate-300 hover:border-slate-500 hover:text-white transition-colors"
                 >
                   <RefreshCw className="h-2.5 w-2.5" />
-                  Load Specs
+                  Specs
                 </button>
               </div>
             </div>
@@ -893,19 +922,22 @@ export function CharacterStagePanel({
             {[...versions].reverse().map((ver) => {
               const selected = activeVersion?.id === ver.id;
               const inRemix = remixVersionIds.includes(ver.id);
+              const isOutfitLocked = lockedWardrobeVersionId === ver.id;
               const snap = normalizeSpec(ver.specSnapshot);
               return (
                 <button
                   key={ver.id}
                   type="button"
                   onClick={() => onSelectActiveVersion(ver.id)}
-                  title={`${ver.version} — ${ver.label || LOOK_CAMERA_VIEW_META[snap.cameraView].shortLabel}`}
+                  title={`${ver.version} — ${ver.label || LOOK_CAMERA_VIEW_META[snap.cameraView].shortLabel}${isOutfitLocked ? " (Outfit Locked)" : ""}`}
                   className={`relative flex h-14 w-11 shrink-0 flex-col items-center justify-center overflow-hidden rounded-lg border bg-[#070A11] transition-all ${
                     selected
                       ? "border-indigo-400 ring-1 ring-indigo-400/50"
-                      : inRemix
-                        ? "border-sky-400/70"
-                        : "border-[#232D42] opacity-75 hover:opacity-100 hover:border-slate-500"
+                      : isOutfitLocked
+                        ? "border-fuchsia-400/75"
+                        : inRemix
+                          ? "border-sky-400/70"
+                          : "border-[#232D42] opacity-75 hover:opacity-100 hover:border-slate-500"
                   }`}
                 >
                   {ver.thumbnailDataUrl ? (
@@ -917,6 +949,14 @@ export function CharacterStagePanel({
                     />
                   ) : (
                     <span className="font-mono text-[9px] text-slate-500">BP</span>
+                  )}
+                  {isOutfitLocked && (
+                    <span
+                      title="Outfit locked to this version"
+                      className="absolute top-0.5 left-0.5 flex h-3.5 w-3.5 items-center justify-center rounded-full bg-fuchsia-600 text-white ring-1 ring-black"
+                    >
+                      <Lock className="h-2 w-2" />
+                    </span>
                   )}
                   {inRemix && (
                     <span className="absolute top-0.5 right-0.5 h-2 w-2 rounded-full bg-sky-400 ring-1 ring-black" />

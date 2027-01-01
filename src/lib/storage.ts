@@ -120,6 +120,7 @@ const characterSchema = z.object({
   lookSpec: lookSpecSchema,
   lookVersions: z.array(lookVersionSchema).default([]),
   activeLookVersionId: z.string().nullable().default(null),
+  lockedWardrobeVersionId: z.string().nullable().optional().default(null),
   traits: z.array(z.string()),
   temperament: z.string(),
   coreDesire: z.string(),
