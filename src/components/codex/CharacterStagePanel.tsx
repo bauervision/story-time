@@ -9,14 +9,17 @@ import {
   ImagePlus,
   Layers,
   Loader2,
+  Paintbrush,
   PauseCircle,
   PawPrint,
+  Pin,
   RefreshCw,
   Scissors,
   Sparkles,
   User,
   Wand2,
 } from "lucide-react";
+import { StageMarkupCanvas } from "@/components/codex/StageMarkupCanvas";
 import { ZoomableImage } from "@/components/codex/ZoomableImage";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
 import { Modal } from "@/components/ui/Modal";
@@ -53,6 +56,11 @@ interface CharacterStagePanelProps {
   isOnLookTab: boolean;
   worldShortLabel?: string;
   worldStyleRefName?: string;
+  castStyleAnchorVersionId?: string | null;
+  castStyleAnchorName?: string;
+  castStyleAnchorIsOther?: boolean;
+  analyzingCastAnchor?: boolean;
+  suggestedCastAnchorLabel?: string;
   remixVersionIds: string[];
   stageRenderStatus: {
     generating: boolean;
@@ -70,6 +78,13 @@ interface CharacterStagePanelProps {
   onLoadSpecsFromVersion: (version: CharacterLookVersion) => void;
   onUpdateVersionMeta: (versionId: string, patch: Partial<CharacterLookVersion>) => void;
   onDeleteVersion: (version: CharacterLookVersion) => void;
+  onPinAsCastStyleAnchor?: (version: CharacterLookVersion) => void;
+  onClearCastStyleAnchor?: () => void;
+  onPinSuggestedCastAnchor?: () => void;
+  markupDrawMode?: boolean;
+  hasMarkupGuide?: boolean;
+  onToggleMarkupDrawMode?: () => void;
+  onChangeMarkupGuide?: (dataUrl: string | null) => void;
   onRandomizeCharacter: (target: RandomRollTarget) => void;
   onTriggerFirstRender: () => void;
   onJumpToLookStudio: () => void;
@@ -102,6 +117,11 @@ export function CharacterStagePanel({
   isOnLookTab,
   worldShortLabel,
   worldStyleRefName,
+  castStyleAnchorVersionId,
+  castStyleAnchorName,
+  castStyleAnchorIsOther,
+  analyzingCastAnchor,
+  suggestedCastAnchorLabel,
   remixVersionIds,
   stageRenderStatus,
   rollAgeGroup,
@@ -114,6 +134,13 @@ export function CharacterStagePanel({
   onLoadSpecsFromVersion,
   onUpdateVersionMeta,
   onDeleteVersion,
+  onPinAsCastStyleAnchor,
+  onClearCastStyleAnchor,
+  onPinSuggestedCastAnchor,
+  markupDrawMode = false,
+  hasMarkupGuide = false,
+  onToggleMarkupDrawMode,
+  onChangeMarkupGuide,
   onRandomizeCharacter,
   onTriggerFirstRender,
   onJumpToLookStudio,
@@ -267,6 +294,29 @@ export function CharacterStagePanel({
         <div className="flex items-center gap-1 shrink-0">
           {activeVersion && activeSrc && (
             <>
+              {onToggleMarkupDrawMode && (
+                <button
+                  type="button"
+                  onClick={onToggleMarkupDrawMode}
+                  title={
+                    markupDrawMode
+                      ? "Finish drawing placement guide"
+                      : hasMarkupGuide
+                        ? "Green placement guide active — click to edit strokes"
+                        : "Paint a green placement guide directly on the character for pixel-exact edits (birthmarks, scars, boots, props)"
+                  }
+                  className={`inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[10px] font-semibold transition-colors ${
+                    markupDrawMode
+                      ? "border-emerald-400 bg-emerald-500/30 text-emerald-100"
+                      : hasMarkupGuide
+                        ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200 hover:bg-emerald-500/30"
+                        : "border-[#28334D] bg-[#131926] text-slate-300 hover:border-emerald-400/50 hover:text-emerald-200"
+                  }`}
+                >
+                  <Paintbrush className="h-3 w-3 text-emerald-300" />
+                  {markupDrawMode ? "Drawing..." : hasMarkupGuide ? "Guide ✓" : "Draw Guide"}
+                </button>
+              )}
               {isCutout && (
                 <button
                   type="button"
@@ -379,19 +429,33 @@ export function CharacterStagePanel({
         className="relative flex-1 min-h-0 w-full p-2 flex items-center justify-center overflow-hidden bg-[#0A0E16]"
       >
         {displayedStageSrc ? (
-          <button
-            type="button"
-            onClick={() => setLightboxOpen(true)}
-            title="Click to zoom & inspect full-size"
-            className="flex h-full w-full items-center justify-center rounded-xl overflow-hidden focus:outline-none group"
-          >
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src={displayedStageSrc}
-              alt={`${character.name || "Character"} full-height render (${activeVersion?.version})`}
-              className="h-full w-full object-contain rounded-xl transition-transform duration-150 group-hover:scale-[1.01]"
+          onChangeMarkupGuide ? (
+            <StageMarkupCanvas
+              imageSrc={displayedStageSrc}
+              imageAlt={`${character.name || "Character"} full-height render (${activeVersion?.version})`}
+              drawing={markupDrawMode}
+              hasExternalGuide={hasMarkupGuide}
+              onDoneDrawing={() => {
+                if (markupDrawMode && onToggleMarkupDrawMode) onToggleMarkupDrawMode();
+              }}
+              onOpenLightbox={() => setLightboxOpen(true)}
+              onChangeGuideComposite={onChangeMarkupGuide}
             />
-          </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setLightboxOpen(true)}
+              title="Click to zoom & inspect full-size"
+              className="flex h-full w-full items-center justify-center rounded-xl overflow-hidden focus:outline-none group"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={displayedStageSrc}
+                alt={`${character.name || "Character"} full-height render (${activeVersion?.version})`}
+                className="h-full w-full object-contain rounded-xl transition-transform duration-150 group-hover:scale-[1.01]"
+              />
+            </button>
+          )
         ) : (
           <div className="flex h-full w-full flex-col rounded-2xl border border-dashed border-[#222B3F] bg-[#0B0F18]/70 p-3.5 overflow-hidden">
             {/* Compact Top Header + Live Readiness Pills */}
@@ -419,7 +483,15 @@ export function CharacterStagePanel({
                     {character.gender}
                   </span>
                 )}
-                {worldStyleRefName ? (
+                {castStyleAnchorIsOther && castStyleAnchorName ? (
+                  <span
+                    title="Locked to this character's exact visual rendering style, brushwork, and lighting"
+                    className="inline-flex items-center gap-1 rounded-md border border-amber-400/50 bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-100 truncate max-w-[170px]"
+                  >
+                    <Pin className="h-2.5 w-2.5 shrink-0 text-amber-300" />
+                    Cast: {castStyleAnchorName}
+                  </span>
+                ) : worldStyleRefName ? (
                   <span className="rounded-md border border-indigo-400/45 bg-indigo-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-indigo-200 truncate max-w-[140px]">
                     Ref: {worldStyleRefName}
                   </span>
@@ -427,6 +499,17 @@ export function CharacterStagePanel({
                   <span className="rounded-md border border-[#242F47] bg-[#121827] px-1.5 py-0.5 text-[10px] text-sky-300">
                     {LOOK_ART_STYLE_META[draftSpec.artStyle].shortLabel}
                   </span>
+                )}
+                {!castStyleAnchorName && suggestedCastAnchorLabel && onPinSuggestedCastAnchor && (
+                  <button
+                    type="button"
+                    onClick={onPinSuggestedCastAnchor}
+                    title={`Pin ${suggestedCastAnchorLabel} as your Cast Style Anchor so this character matches their exact art style`}
+                    className="inline-flex items-center gap-1 rounded-md border border-amber-400/45 bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-200 hover:bg-amber-500/25 transition-colors"
+                  >
+                    <Pin className="h-2.5 w-2.5 text-amber-300" />
+                    Match {suggestedCastAnchorLabel}
+                  </button>
                 )}
                 <span className="rounded-md border border-[#242F47] bg-[#121827] px-1.5 py-0.5 text-[10px] text-slate-300">
                   {LOOK_FRAMING_META[draftSpec.framing].shortLabel}
@@ -733,6 +816,36 @@ export function CharacterStagePanel({
                 {versions.length} {versions.length === 1 ? "version" : "versions"}
               </span>
               <div className="flex items-center gap-1">
+                {activeSrc && onPinAsCastStyleAnchor && (
+                  <button
+                    type="button"
+                    disabled={analyzingCastAnchor}
+                    onClick={() => {
+                      if (castStyleAnchorVersionId === activeVersion.id && onClearCastStyleAnchor) {
+                        onClearCastStyleAnchor();
+                      } else {
+                        onPinAsCastStyleAnchor(activeVersion);
+                      }
+                    }}
+                    title={
+                      castStyleAnchorVersionId === activeVersion.id
+                        ? "Pinned as Cast Style Anchor — all other characters match this render's exact style (click to unpin)"
+                        : "Pin this render as your story's Cast Style Anchor so every other character matches this exact art style & lighting"
+                    }
+                    className={`inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                      castStyleAnchorVersionId === activeVersion.id
+                        ? "border-amber-400/65 bg-amber-500/25 text-amber-100 hover:bg-amber-500/35"
+                        : "border-amber-400/35 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20"
+                    }`}
+                  >
+                    {analyzingCastAnchor && castStyleAnchorVersionId === activeVersion.id ? (
+                      <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                    ) : (
+                      <Pin className="h-2.5 w-2.5" />
+                    )}
+                    {castStyleAnchorVersionId === activeVersion.id ? "Cast Anchor" : "Pin Style"}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => onToggleRemixVersion(activeVersion)}

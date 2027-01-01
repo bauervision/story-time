@@ -8,12 +8,15 @@ import { callGeminiTextGenerateContent, getConfiguredTextModel } from "@/lib/gem
 const requestSchema = z.object({
   imageDataUrl: z.string().min(32).max(3_000_000),
   storyTitle: z.string().max(200).optional().default(""),
+  mode: z.enum(["world_style", "cast_anchor", "world_fashion"]).optional().default("world_style"),
 });
 
 const analysisSchema = z.object({
   suggestedName: z.string(),
   styleDescription: z.string(),
   keyTraits: z.array(z.string()).max(8),
+  curatedWardrobe: z.array(z.string()).max(8).optional(),
+  curatedProps: z.array(z.string()).max(8).optional(),
 });
 
 function parseDataUrl(dataUrl: string): { mimeType: string; data: string } | null {
@@ -70,21 +73,68 @@ export async function POST(request: Request) {
   const keyFingerprint = computeKeyFingerprint(apiKey);
   const startedAt = Date.now();
 
-  const prompt = [
-    "You are an expert art director analyzing an uploaded reference image to extract its transferable VISUAL ART STYLE DNA for rendering new characters in the exact same artistic style.",
-    "",
-    "CRITICAL RULES:",
-    "- Focus STRICTLY on artistic execution: medium (e.g. gouache & ink, oil painting, cel-shaded 2D animation, woodblock print, charcoal sketch, 3D stylized render), linework weight/character, brushwork texture, how faces/eyes/skin are shaded and stylized, lighting approach, color palette harmony/saturation, and surface/paper/canvas grain.",
-    "- Do NOT describe the specific characters, their clothing, weapons, gender, or specific background objects/props in the image (we want to apply this artistic style to completely different characters).",
-    "- Write a vivid, concrete, immediately editable prompt-ready style guide so an image generator reliably reproduces this artist's unmistakable visual look.",
-    "",
-    "Respond ONLY with valid JSON matching this exact shape:",
-    "{",
-    '  "suggestedName": "Short 2-4 word style name (e.g. East-Asian Gouache & Ink, Woodblock Chiaroscuro, Arcane Painterly)",',
-    '  "styleDescription": "2-4 rich, specific sentences describing medium, linework, brushwork, facial/eye stylization, shading, color palette, and surface texture so any character rendered with this description matches this artwork\'s exact artistic look.",',
-    '  "keyTraits": ["4-6 concise style tags, e.g. Fine tapered ink contours, Matte gouache brushwork, Luminous blush skin shading, Vermilion & teal palette, Textured paper grain"]',
-    "}",
-  ].join("\n");
+  const mode = parsed.data.mode;
+  const isCastAnchor = mode === "cast_anchor";
+  const isWorldFashion = mode === "world_fashion";
+  const operationName = isWorldFashion
+    ? "World Fashion Analysis"
+    : isCastAnchor
+      ? "Cast Anchor Calibration"
+      : "World Style Analysis";
+
+  const prompt = isWorldFashion
+    ? [
+        "You are a lead film & worldbuilding costume designer analyzing an uploaded fashion/clothing inspiration image to extract a transferable WORLD FASHION & WARDROBE DESIGN LANGUAGE for an entire fictional world.",
+        "",
+        "CRITICAL RULES:",
+        "- Focus EXCLUSIVELY on clothing, tailoring, fashion ethos, and wearable design language: silhouettes & cuts, signature fabrics & surface textures (e.g. brushed suede, heavy ribbed knit, structured wool, brocade), hardware & closures (e.g. double-row antique brass buttons, exposed metallic zips, sculptural cutouts, high collars), color palette story, footwear style, jewelry/accessory vocabulary, and social/cultural attitude (e.g. regal, modern, aristocratic, aloof, austere).",
+        "- STRICTLY IGNORE AND NEVER MENTION camera type, 35mm film, photography vs illustration, CGI, lighting, background walls/streets, or the model's face, hair, skin tone, or gender — this Fashion DNA will be rendered inside ANY artistic medium (stylized 2.5D CGI, Toon, Noir, Painterly, etc.) and adapted across ALL genders, ages, and roles in the story!",
+        "- Translate the inspiration into a rich world-wide couture vocabulary (NOT a copy of one single dress/skirt) so male, female, elder, teen, aristocratic, and working characters all look like they come from the same fashion world.",
+        "- Also generate 6 distinct, evocative curatedWardrobe outfit ideas (spanning varied silhouettes, coats, tunics, trousers, dresses, and status tiers inspired by this world's dress code) and 5 curatedProps accessories/status details.",
+        "",
+        "Respond ONLY with valid JSON matching this exact shape:",
+        "{",
+        '  "suggestedName": "Short 2-4 word fashion direction name (e.g. Regal Modern Suede Couture, Neo-Aristocratic Military Chic, High-Collar Velvet Tailoring)",',
+        '  "styleDescription": "3-4 rich, concrete costume-direction sentences describing the world\'s silhouettes, fabrics, tailoring cuts, signature hardware/trims, color stories, footwear, and status attitude so any character in this world dresses coherently in this universe (with ZERO photography or art-medium words).",',
+        '  "keyTraits": ["4-6 concise fashion tags, e.g. Structured suede & ribbed knit, Double-row brass buttons, High-collar architectural cuts, Monochromatic moss & gold, Aloof modern-regal tailoring"],',
+        '  "curatedWardrobe": ["6 concise full-outfit ideas (each 6-14 words) adapted for varied characters in this fashion world"],',
+        '  "curatedProps": ["5 concise matching accessories/jewelry/status props (each 3-8 words)"]',
+        "}",
+      ].join("\n")
+    : isCastAnchor
+      ? [
+          "You are a lead character art director calibrating a strict, repeatable RENDERING PIPELINE SPEC from an approved Cast Style Anchor character render so every other character in this story looks like they belong to the EXACT same show, film, or game.",
+          "",
+          "CRITICAL ANTI-DRIFT RULES:",
+          "- Pin down the EXACT realism-vs-stylization calibration with explicit exclusions! Example: 'Stylized 2.5D hand-painted CGI (Arcane / prestige animated series look) — NOT live-action photography, NOT photorealistic film still, NOT flat 2D cel-shaded anime.'",
+          "- Specify the exact FACIAL & PROPORTION STYLIZATION: eye size/dark-lash emphasis, sculpted nose/lip planes, jawline shading, head-to-body ratio, and how skin is rendered (smooth painterly planes vs crisp ink lines vs natural pores).",
+          "- Specify the exact MATERIAL & SHADING FINISH: brushwork visibility on skin/fabric/leather, specular sheen vs matte finish, and edge crispness.",
+          "- Specify the exact STUDIO LIGHTING RIG: key-light softness, shadow warmth/coolness, and rim-light subtlety/color.",
+          "- NEVER mention this specific character's gender, age, hair color, skin tone, clothing, weapons, or body build — we are applying this exact rendering pipeline to completely different characters.",
+          "",
+          "Respond ONLY with valid JSON matching this exact shape:",
+          "{",
+          '  "suggestedName": "Short 2-4 word rendering style name (e.g. Arcane Painterly 2.5D, Stylized Hand-Painted CGI, Graphic Ink & Wash)",',
+          '  "styleDescription": "3-4 concrete, anti-drift art-direction sentences locking the exact realism level (with explicit NOT exclusions), facial/eye stylization, skin & material brushwork, and studio lighting rig so every cast member looks drawn by the same studio pipeline.",',
+          '  "keyTraits": ["4-6 concrete tags, e.g. Stylized 2.5D painted CGI, NOT live-action photo, Sculpted painterly skin planes, Crisp dark-rimmed eyes, Subtle cool studio rim light"]',
+          "}",
+        ].join("\n")
+      : [
+          "You are an expert art director analyzing an uploaded reference image to extract its transferable VISUAL ART STYLE DNA for rendering an entire cast of characters in the exact same artistic style without drifting between photorealism, concept art, and cartoon.",
+          "",
+          "CRITICAL ANTI-DRIFT RULES:",
+          "- Pin down the EXACT realism-vs-stylization level with explicit exclusions! State clearly what medium it IS and what it is NOT (e.g., 'Stylized painterly 2.5D illustration — NOT live-action photography and NOT flat 2D anime').",
+          "- Focus STRICTLY on transferable artistic execution: medium (e.g. gouache & ink, stylized 2.5D painted CGI, oil painting, cel-shaded 2D animation, woodblock print, charcoal sketch), linework weight/character, brushwork texture, facial/eye proportion stylization, skin & fabric shading finish, color palette harmony/saturation, and surface grain.",
+          "- Do NOT describe the specific characters, their clothing, weapons, gender, or specific background objects/props/wind/dramatic scene lighting in the image (we want to apply this artistic style consistently to completely different characters on clean studio sheets).",
+          "- Write a vivid, concrete, immediately editable prompt-ready style guide so an image generator reliably reproduces this artist's unmistakable visual look across every character.",
+          "",
+          "Respond ONLY with valid JSON matching this exact shape:",
+          "{",
+          '  "suggestedName": "Short 2-4 word style name (e.g. East-Asian Gouache & Ink, Stylized Painterly 2.5D, Woodblock Chiaroscuro)",',
+          '  "styleDescription": "3-4 concrete, specific sentences locking the exact realism level (with explicit NOT exclusions), medium, linework/brushwork, facial/eye stylization, shading finish, color harmony, and surface texture so every character rendered matches this exact artistic look.",',
+          '  "keyTraits": ["4-6 concise style tags, e.g. Fine tapered ink contours, Matte gouache brushwork, NOT photorealistic, Stylized expressive eyes, Textured paper grain"]',
+          "}",
+        ].join("\n");
 
   try {
     const { response, modelUsed: model } = await callGeminiTextGenerateContent({
@@ -115,7 +165,7 @@ export async function POST(request: Request) {
         id: `usage-${randomUUID().slice(0, 12)}`,
         timestamp: new Date().toISOString(),
         endpoint: "world-style-analyze",
-        operation: "World Style Analysis",
+        operation: operationName,
         model,
         keyFingerprint,
         status: "error",
@@ -153,7 +203,7 @@ export async function POST(request: Request) {
         id: `usage-${randomUUID().slice(0, 12)}`,
         timestamp: new Date().toISOString(),
         endpoint: "world-style-analyze",
-        operation: "World Style Analysis",
+        operation: operationName,
         model,
         keyFingerprint,
         status: "error",

@@ -13,9 +13,11 @@ import {
   Loader2,
   MapPin,
   Palette,
+  Pin,
   Plus,
   Save,
   ShieldAlert,
+  Shirt,
   Sparkles,
   Upload,
   Wand2,
@@ -81,7 +83,7 @@ export function WorldDesignerView({
   const activeStyleMeta =
     LOOK_ART_STYLE_META[activeStyle] ?? LOOK_ART_STYLE_META.cinematic_portrait;
 
-  const [stepOneTab, setStepOneTab] = useState<"archetype" | "style">("archetype");
+  const [stepOneTab, setStepOneTab] = useState<"archetype" | "style" | "fashion">("archetype");
   const [appliedAllNotice, setAppliedAllNotice] = useState(false);
   const [styleUploadError, setStyleUploadError] = useState<string | null>(null);
   const [uploadingStyleRef, setUploadingStyleRef] = useState(false);
@@ -91,9 +93,22 @@ export function WorldDesignerView({
   const [draftStyleNotes, setDraftStyleNotes] = useState(world.styleReferenceNotes ?? "");
   const [styleSavedNotice, setStyleSavedNotice] = useState(false);
   const styleUploadInputRef = useRef<HTMLInputElement>(null);
+
+  // World Fashion & Wardrobe Direction state
+  const [fashionUploadError, setFashionUploadError] = useState<string | null>(null);
+  const [uploadingFashionRef, setUploadingFashionRef] = useState(false);
+  const [analyzingFashionRef, setAnalyzingFashionRef] = useState(false);
+  const [fashionTraits, setFashionTraits] = useState<string[]>([]);
+  const [draftFashionName, setDraftFashionName] = useState(world.fashionReferenceName ?? "");
+  const [draftFashionNotes, setDraftFashionNotes] = useState(world.fashionReferenceNotes ?? "");
+  const [fashionSavedNotice, setFashionSavedNotice] = useState(false);
+  const [newFashionWardrobe, setNewFashionWardrobe] = useState("");
+  const [newFashionProp, setNewFashionProp] = useState("");
+  const fashionUploadInputRef = useRef<HTMLInputElement>(null);
+
   const [newForbidden, setNewForbidden] = useState("");
 
-  // Sync draft inputs whenever the active story or selected style reference changes
+  // Sync draft inputs whenever the active story or selected style/fashion reference changes
   useEffect(() => {
     setDraftStyleName(world.styleReferenceName ?? "");
     setDraftStyleNotes(world.styleReferenceNotes ?? "");
@@ -101,10 +116,23 @@ export function WorldDesignerView({
     setStyleSavedNotice(false);
   }, [story.id, world.styleReferenceId, world.styleReferenceName, world.styleReferenceNotes]);
 
+  useEffect(() => {
+    setDraftFashionName(world.fashionReferenceName ?? "");
+    setDraftFashionNotes(world.fashionReferenceNotes ?? "");
+    setFashionTraits([]);
+    setFashionSavedNotice(false);
+  }, [story.id, world.fashionReferenceName, world.fashionReferenceNotes]);
+
   const hasUnsavedStyleEdits =
     Boolean(world.styleReferenceDataUrl) &&
     (draftStyleName.trim() !== (world.styleReferenceName ?? "").trim() ||
       draftStyleNotes.trim() !== (world.styleReferenceNotes ?? "").trim());
+  const hasFashionDirection = Boolean(
+    world.fashionReferenceDataUrl || world.fashionReferenceNotes?.trim(),
+  );
+  const hasUnsavedFashionEdits =
+    draftFashionName.trim() !== (world.fashionReferenceName ?? "").trim() ||
+    draftFashionNotes.trim() !== (world.fashionReferenceNotes ?? "").trim();
   const [locName, setLocName] = useState("");
   const [locVibe, setLocVibe] = useState("");
   const [locSignificance, setLocSignificance] = useState("");
@@ -327,6 +355,179 @@ export function WorldDesignerView({
     setStyleSavedNotice(true);
   }
 
+  async function runAiFashionAnalysis(imageDataUrl: string, fallbackName: string) {
+    setAnalyzingFashionRef(true);
+    setFashionUploadError(null);
+    try {
+      const response = await fetch("/api/world-style-analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          imageDataUrl,
+          storyTitle: story.title,
+          mode: "world_fashion",
+        }),
+      });
+      const rawText = await response.text();
+      let payload: {
+        analysis?: {
+          suggestedName: string;
+          styleDescription: string;
+          keyTraits: string[];
+          curatedWardrobe?: string[];
+          curatedProps?: string[];
+        };
+        error?: string;
+        usageEvent?: ApiUsageEvent;
+      } = {};
+      try {
+        payload = rawText ? (JSON.parse(rawText) as typeof payload) : {};
+      } catch {
+        setFashionUploadError(
+          `Fashion analyzer returned HTTP ${response.status}. You can still describe the wardrobe ethos manually and click Save Fashion.`,
+        );
+        return;
+      }
+
+      if (payload.usageEvent) {
+        recordClientUsageEvent(payload.usageEvent);
+      }
+
+      if (!response.ok || !payload.analysis) {
+        setFashionUploadError(
+          payload.error ??
+            "Could not auto-analyze fashion image. Write a fashion description manually and click Save Fashion.",
+        );
+        return;
+      }
+
+      const nextName = payload.analysis.suggestedName.trim() || fallbackName;
+      const nextNotes = payload.analysis.styleDescription.trim();
+      const nextWardrobe = (payload.analysis.curatedWardrobe ?? [])
+        .map((w) => w.trim())
+        .filter(Boolean)
+        .slice(0, 8);
+      const nextProps = (payload.analysis.curatedProps ?? [])
+        .map((p) => p.trim())
+        .filter(Boolean)
+        .slice(0, 8);
+
+      setFashionTraits(payload.analysis.keyTraits ?? []);
+      setDraftFashionName(nextName);
+      setDraftFashionNotes(nextNotes);
+      onUpdateWorld({
+        fashionReferenceName: nextName,
+        fashionReferenceNotes: nextNotes,
+        fashionReferenceDataUrl: imageDataUrl,
+        fashionCuratedWardrobe: nextWardrobe,
+        fashionCuratedProps: nextProps,
+      });
+      setFashionSavedNotice(true);
+    } catch {
+      setFashionUploadError(
+        "Could not reach /api/world-style-analyze. You can still write a fashion description manually and click Save Fashion.",
+      );
+    } finally {
+      setAnalyzingFashionRef(false);
+    }
+  }
+
+  async function handleUploadFashionReferenceFile(file: File) {
+    if (!file.type.startsWith("image/")) {
+      setFashionUploadError("Please select a PNG, JPEG, or WebP image.");
+      return;
+    }
+    setFashionUploadError(null);
+    setFashionSavedNotice(false);
+    setFashionTraits([]);
+    setUploadingFashionRef(true);
+    try {
+      const rawDataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error("Could not read image file."));
+        reader.readAsDataURL(file);
+      });
+      const compressed = await compressStyleReferenceDataUrl(rawDataUrl);
+      const cleanName =
+        file.name
+          .replace(/\.[^.]+$/, "")
+          .replace(/[-_]+/g, " ")
+          .trim()
+          .slice(0, 48) || "World Fashion Direction";
+      onUpdateWorld({
+        fashionReferenceName: cleanName,
+        fashionReferenceDataUrl: compressed,
+      });
+      setDraftFashionName(cleanName);
+      setUploadingFashionRef(false);
+      await runAiFashionAnalysis(compressed, cleanName);
+    } catch {
+      setFashionUploadError("Could not process image file. Try a smaller PNG or JPEG.");
+      setUploadingFashionRef(false);
+    }
+  }
+
+  function handleSaveFashionChanges(event?: React.FormEvent) {
+    event?.preventDefault();
+    const cleanName = draftFashionName.trim() || (draftFashionNotes.trim() ? "World Couture" : "");
+    const cleanNotes = draftFashionNotes.trim();
+    onUpdateWorld({
+      fashionReferenceName: cleanName,
+      fashionReferenceNotes: cleanNotes,
+    });
+    setFashionSavedNotice(true);
+  }
+
+  function handleClearFashionDirection() {
+    setFashionTraits([]);
+    setDraftFashionName("");
+    setDraftFashionNotes("");
+    setFashionSavedNotice(false);
+    setFashionUploadError(null);
+    onUpdateWorld({
+      fashionReferenceName: "",
+      fashionReferenceNotes: "",
+      fashionReferenceDataUrl: null,
+      fashionCuratedWardrobe: [],
+      fashionCuratedProps: [],
+    });
+  }
+
+  function handleAddFashionWardrobeChip(event: React.FormEvent) {
+    event.preventDefault();
+    const cleaned = newFashionWardrobe.trim();
+    if (!cleaned) return;
+    const existing = world.fashionCuratedWardrobe ?? [];
+    if (!existing.some((item) => item.toLowerCase() === cleaned.toLowerCase())) {
+      onUpdateWorld({ fashionCuratedWardrobe: [...existing, cleaned] });
+    }
+    setNewFashionWardrobe("");
+  }
+
+  function handleRemoveFashionWardrobeChip(target: string) {
+    onUpdateWorld({
+      fashionCuratedWardrobe: (world.fashionCuratedWardrobe ?? []).filter((w) => w !== target),
+    });
+  }
+
+  function handleAddFashionPropChip(event: React.FormEvent) {
+    event.preventDefault();
+    const cleaned = newFashionProp.trim();
+    if (!cleaned) return;
+    const existing = world.fashionCuratedProps ?? [];
+    if (!existing.some((item) => item.toLowerCase() === cleaned.toLowerCase())) {
+      onUpdateWorld({ fashionCuratedProps: [...existing, cleaned] });
+    }
+    setNewFashionProp("");
+  }
+
+  function handleRemoveFashionPropChip(target: string) {
+    onUpdateWorld({
+      fashionCuratedProps: (world.fashionCuratedProps ?? []).filter((p) => p !== target),
+    });
+  }
+
   function handleApplyPresetDefaults() {
     onUpdateWorld({
       visualStyle: preset.recommendedArtStyle,
@@ -416,6 +617,22 @@ export function WorldDesignerView({
                   Ref: {world.styleReferenceName || "Custom Style"}
                 </span>
               )}
+              {world.castStyleAnchorDataUrl && (
+                <span className="inline-flex items-center gap-1 rounded-full border border-amber-400/45 bg-amber-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-amber-200">
+                  <Pin className="h-3 w-3 text-amber-300" />
+                  Cast Anchor: {world.castStyleAnchorName || "Pinned"}
+                </span>
+              )}
+              {hasFashionDirection && (
+                <button
+                  type="button"
+                  onClick={() => setStepOneTab("fashion")}
+                  className="inline-flex items-center gap-1 rounded-full border border-fuchsia-400/45 bg-fuchsia-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-fuchsia-200 hover:bg-fuchsia-500/25 transition-colors"
+                >
+                  <Shirt className="h-3 w-3 text-fuchsia-300" />
+                  Fashion: {world.fashionReferenceName || "Custom Couture"}
+                </button>
+              )}
             </div>
             <p className="text-xs text-slate-400 leading-relaxed max-w-2xl">
               Define where and when your story lives. Your world automatically curates matching
@@ -494,6 +711,26 @@ export function WorldDesignerView({
                   {activeStyleMeta.shortLabel}
                 </span>
               </button>
+
+              <button
+                type="button"
+                role="tab"
+                aria-selected={stepOneTab === "fashion"}
+                onClick={() => setStepOneTab("fashion")}
+                className={`inline-flex items-center gap-2 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  stepOneTab === "fashion"
+                    ? "border border-fuchsia-400/45 bg-fuchsia-500/20 text-fuchsia-100"
+                    : "border border-transparent text-slate-400 hover:text-slate-200"
+                }`}
+              >
+                <Shirt className="h-3.5 w-3.5 text-fuchsia-300" />
+                Fashion &amp; Wardrobe
+                {hasFashionDirection && (
+                  <span className="hidden sm:inline rounded bg-[#090D16] px-1.5 py-0.5 text-[10px] font-medium text-fuchsia-200 max-w-[120px] truncate">
+                    {world.fashionReferenceName || "Active"}
+                  </span>
+                )}
+              </button>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
@@ -570,7 +807,7 @@ export function WorldDesignerView({
                 );
               })}
             </div>
-          ) : (
+          ) : stepOneTab === "style" ? (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
                 <span>
@@ -844,6 +1081,54 @@ export function WorldDesignerView({
                   </form>
                 )}
 
+                {/* Active Cast Style Anchor Card (pinned from Character Stage) */}
+                {world.castStyleAnchorDataUrl && (
+                  <div className="flex flex-col sm:flex-row items-start gap-3.5 rounded-xl border border-amber-400/40 bg-amber-500/10 p-3.5">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={world.castStyleAnchorDataUrl}
+                      alt={world.castStyleAnchorName || "Cast Style Anchor"}
+                      className="h-24 w-20 rounded-xl border border-amber-400/45 object-cover object-top bg-[#070A11] shrink-0"
+                    />
+                    <div className="flex-1 min-w-0 space-y-1.5 w-full">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-100">
+                          <Pin className="h-3.5 w-3.5 text-amber-300" />
+                          Active Cast Style Anchor: {world.castStyleAnchorName || "Pinned Render"}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            onUpdateWorld({
+                              castStyleAnchorCharacterId: null,
+                              castStyleAnchorVersionId: null,
+                              castStyleAnchorName: "",
+                              castStyleAnchorNotes: "",
+                              castStyleAnchorDataUrl: null,
+                            })
+                          }
+                          className="inline-flex items-center gap-1 rounded-md border border-amber-400/35 bg-black/25 px-2 py-0.5 text-[10px] font-semibold text-amber-200 hover:bg-black/45 transition-colors"
+                        >
+                          <X className="h-3 w-3" />
+                          Unpin
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-amber-100/80">
+                        New characters lock onto this render&apos;s exact rendering medium, facial
+                        stylization, brushwork, and neutral studio lighting so your entire cast
+                        looks unified.
+                      </p>
+                      <textarea
+                        rows={2}
+                        value={world.castStyleAnchorNotes ?? ""}
+                        onChange={(e) => onUpdateWorld({ castStyleAnchorNotes: e.target.value })}
+                        placeholder="Calibrated rendering pipeline DNA (auto-filled when pinned, editable anytime)..."
+                        className="w-full resize-none rounded-lg border border-amber-400/30 bg-[#0B0F18] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
+                      />
+                    </div>
+                  </div>
+                )}
+
                 {/* Per-Account Saved Style Reference Library */}
                 {accountStyleRefs.length > 0 && (
                   <div className="space-y-1.5 pt-1 border-t border-[#1A2234]">
@@ -898,6 +1183,289 @@ export function WorldDesignerView({
                     </div>
                   </div>
                 )}
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-3.5">
+              {/* Fashion & Wardrobe Direction Uploader + DNA Editor */}
+              <div className="rounded-xl border border-[#222C42] bg-[#0B0F18] p-3.5 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="space-y-0.5 max-w-2xl">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-100">
+                        <Shirt className="h-3.5 w-3.5 text-fuchsia-400" />
+                        World Fashion &amp; Costume Direction
+                      </span>
+                      <span className="rounded-full border border-fuchsia-400/35 bg-fuchsia-500/15 px-2 py-0.5 text-[10px] font-medium text-fuchsia-200">
+                        Wardrobe Only · Keeps Your Art Style Locked
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-400">
+                      Upload a runway photo, historical costume, or streetwear look. Gemini extracts{" "}
+                      <strong className="text-slate-200">only</strong> the clothing silhouettes,
+                      fabrics, tailoring, hardware, and status vibe — ignoring photography/lighting
+                      so your whole cast dresses in this world inside your chosen Visual Style or
+                      Cast Anchor.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2">
+                    <input
+                      ref={fashionUploadInputRef}
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        if (file) void handleUploadFashionReferenceFile(file);
+                      }}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={uploadingFashionRef || analyzingFashionRef}
+                      onClick={() => fashionUploadInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 rounded-lg border border-fuchsia-400/45 bg-fuchsia-500/20 px-3 py-1.5 text-xs font-semibold text-fuchsia-100 hover:bg-fuchsia-500/30 disabled:opacity-50 transition-colors"
+                    >
+                      <Upload className="h-3.5 w-3.5 text-fuchsia-300" />
+                      {uploadingFashionRef
+                        ? "Compressing..."
+                        : world.fashionReferenceDataUrl
+                          ? "Replace Photo"
+                          : "Upload Fashion Photo"}
+                    </button>
+                  </div>
+                </div>
+
+                {fashionUploadError && (
+                  <p className="rounded-lg border border-rose-500/35 bg-rose-950/35 px-3 py-1.5 text-xs text-rose-200">
+                    {fashionUploadError}
+                  </p>
+                )}
+
+                <form
+                  onSubmit={handleSaveFashionChanges}
+                  className="flex flex-col sm:flex-row items-start gap-3.5 rounded-xl border border-fuchsia-400/35 bg-fuchsia-500/8 p-3.5"
+                >
+                  {world.fashionReferenceDataUrl && (
+                    <div className="shrink-0 space-y-1.5">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={world.fashionReferenceDataUrl}
+                        alt={world.fashionReferenceName || "World fashion reference"}
+                        className="h-32 w-24 rounded-xl border border-fuchsia-400/45 object-cover object-top bg-[#070A11]"
+                      />
+                      <button
+                        type="button"
+                        disabled={analyzingFashionRef}
+                        onClick={() =>
+                          void runAiFashionAnalysis(
+                            world.fashionReferenceDataUrl!,
+                            draftFashionName || world.fashionReferenceName || "World Couture",
+                          )
+                        }
+                        className="inline-flex w-full items-center justify-center gap-1 rounded-lg border border-fuchsia-400/45 bg-fuchsia-500/15 px-2 py-1 text-[10px] font-semibold text-fuchsia-200 hover:bg-fuchsia-500/25 disabled:opacity-50 transition-colors"
+                      >
+                        {analyzingFashionRef ? (
+                          <>
+                            <Loader2 className="h-3 w-3 animate-spin" />
+                            Analyzing...
+                          </>
+                        ) : (
+                          <>
+                            <Wand2 className="h-3 w-3" />
+                            Re-Analyze
+                          </>
+                        )}
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="flex-1 min-w-0 space-y-2 w-full">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <input
+                        type="text"
+                        value={draftFashionName}
+                        onChange={(e) => {
+                          setDraftFashionName(e.target.value);
+                          setFashionSavedNotice(false);
+                        }}
+                        placeholder="Fashion direction name (e.g. Regal Modern Suede Couture)..."
+                        className="flex-1 min-w-[200px] rounded-lg border border-fuchsia-400/35 bg-[#0B0F18] px-2.5 py-1.5 text-xs font-semibold text-slate-100 placeholder:text-slate-500 focus:border-fuchsia-400 focus:outline-none"
+                      />
+                      {hasFashionDirection && (
+                        <button
+                          type="button"
+                          onClick={handleClearFashionDirection}
+                          className="inline-flex items-center gap-1 rounded-lg border border-fuchsia-400/30 bg-black/25 px-2.5 py-1 text-[11px] font-medium text-fuchsia-200 hover:bg-black/45 transition-colors"
+                        >
+                          <X className="h-3 w-3" />
+                          Clear Fashion
+                        </button>
+                      )}
+                    </div>
+
+                    {fashionTraits.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {fashionTraits.map((trait) => (
+                          <span
+                            key={trait}
+                            className="rounded-md border border-fuchsia-400/35 bg-fuchsia-500/15 px-2 py-0.5 text-[10px] font-medium text-fuchsia-100"
+                          >
+                            {trait}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    <textarea
+                      rows={3}
+                      value={draftFashionNotes}
+                      onChange={(e) => {
+                        setDraftFashionNotes(e.target.value);
+                        setFashionSavedNotice(false);
+                      }}
+                      placeholder="Upload a fashion photo above to auto-extract Costume DNA, or describe your world's dress code here (silhouettes, fabrics, tailoring, brass hardware, footwear, status attitude)..."
+                      className="w-full resize-none rounded-lg border border-fuchsia-400/30 bg-[#0B0F18] px-2.5 py-1.5 text-xs leading-relaxed text-slate-100 placeholder:text-slate-500 focus:border-fuchsia-400 focus:outline-none"
+                    />
+
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="text-[11px]">
+                        {analyzingFashionRef ? (
+                          <span className="text-fuchsia-200 font-medium">
+                            Extracting silhouettes, fabrics, hardware &amp; wardrobe chips...
+                          </span>
+                        ) : hasUnsavedFashionEdits ? (
+                          <span className="text-amber-300 font-medium">
+                            Unsaved fashion tweaks — click Save Fashion to apply across cast
+                          </span>
+                        ) : fashionSavedNotice || world.fashionReferenceNotes?.trim() ? (
+                          <span className="inline-flex items-center gap-1 text-emerald-300 font-medium">
+                            <Check className="h-3.5 w-3.5" />
+                            Active across Look Studio &amp; Random Rolls (art style unaffected)
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">
+                            Tip: Upload any fashion reference photo or type a dress code to unify
+                            your world&apos;s wardrobe.
+                          </span>
+                        )}
+                      </span>
+
+                      <button
+                        type="submit"
+                        disabled={
+                          analyzingFashionRef ||
+                          (!draftFashionNotes.trim() && !draftFashionName.trim())
+                        }
+                        className={`inline-flex items-center gap-1.5 rounded-lg px-3.5 py-1.5 text-xs font-semibold transition-colors disabled:opacity-40 ${
+                          hasUnsavedFashionEdits
+                            ? "bg-fuchsia-600 text-white hover:bg-fuchsia-500 shadow-md shadow-fuchsia-950/50"
+                            : "border border-emerald-400/40 bg-emerald-500/15 text-emerald-200 hover:bg-emerald-500/25"
+                        }`}
+                      >
+                        <Save className="h-3.5 w-3.5" />
+                        {hasUnsavedFashionEdits ? "Save Fashion" : "Saved"}
+                      </button>
+                    </div>
+                  </div>
+                </form>
+
+                {/* Auto-Curated Wardrobe & Accessory Chips (feeds Look Studio + Random Character Rolls) */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-1 border-t border-[#1A2234]">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[10px] text-slate-400">
+                      <span className="font-semibold uppercase tracking-wider text-fuchsia-300">
+                        Curated World Outfits ({(world.fashionCuratedWardrobe ?? []).length})
+                      </span>
+                      <span>Shown in Look Studio &amp; Random Rolls</span>
+                    </div>
+                    {(world.fashionCuratedWardrobe ?? []).length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {(world.fashionCuratedWardrobe ?? []).map((item) => (
+                          <span
+                            key={item}
+                            className="inline-flex items-center gap-1 rounded-md border border-fuchsia-400/35 bg-fuchsia-500/12 px-2 py-0.5 text-[10px] text-fuchsia-100"
+                          >
+                            <span>{item}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveFashionWardrobeChip(item)}
+                              aria-label={`Remove ${item}`}
+                              className="text-fuchsia-300/70 hover:text-white"
+                            >
+                              <X className="h-2.5 w-2.5" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <form onSubmit={handleAddFashionWardrobeChip} className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={newFashionWardrobe}
+                        onChange={(e) => setNewFashionWardrobe(e.target.value)}
+                        placeholder="Add custom world outfit chip..."
+                        className="flex-1 rounded-lg border border-[#242E44] bg-[#101522] px-2.5 py-1 text-[11px] text-slate-100 placeholder:text-slate-500 focus:border-fuchsia-400 focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!newFashionWardrobe.trim()}
+                        className="inline-flex items-center gap-1 rounded-lg border border-fuchsia-400/40 bg-fuchsia-500/15 px-2.5 py-1 text-[11px] font-semibold text-fuchsia-200 hover:bg-fuchsia-500/25 disabled:opacity-40"
+                      >
+                        <Plus className="h-3 w-3" />
+                        Add
+                      </button>
+                    </form>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between text-[10px] text-slate-400">
+                      <span className="font-semibold uppercase tracking-wider text-fuchsia-300">
+                        Curated Accessories &amp; Details (
+                        {(world.fashionCuratedProps ?? []).length})
+                      </span>
+                      <span>Jewelry, footwear &amp; status cues</span>
+                    </div>
+                    {(world.fashionCuratedProps ?? []).length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {(world.fashionCuratedProps ?? []).map((item) => (
+                          <span
+                            key={item}
+                            className="inline-flex items-center gap-1 rounded-md border border-fuchsia-400/35 bg-fuchsia-500/12 px-2 py-0.5 text-[10px] text-fuchsia-100"
+                          >
+                            <span>{item}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveFashionPropChip(item)}
+                              aria-label={`Remove ${item}`}
+                              className="text-fuchsia-300/70 hover:text-white"
+                            >
+                              <X className="h-2.5 w-2.5" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <form onSubmit={handleAddFashionPropChip} className="flex gap-1.5">
+                      <input
+                        type="text"
+                        value={newFashionProp}
+                        onChange={(e) => setNewFashionProp(e.target.value)}
+                        placeholder="Add custom accessory / status prop..."
+                        className="flex-1 rounded-lg border border-[#242E44] bg-[#101522] px-2.5 py-1 text-[11px] text-slate-100 placeholder:text-slate-500 focus:border-fuchsia-400 focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!newFashionProp.trim()}
+                        className="inline-flex items-center gap-1 rounded-lg border border-fuchsia-400/40 bg-fuchsia-500/15 px-2.5 py-1 text-[11px] font-semibold text-fuchsia-200 hover:bg-fuchsia-500/25 disabled:opacity-40"
+                      >
+                        <Plus className="h-3 w-3" />
+                        Add
+                      </button>
+                    </form>
+                  </div>
+                </div>
               </div>
             </div>
           )}

@@ -654,6 +654,16 @@ export function createEmptyWorld(): StoryWorld {
     styleReferenceName: "",
     styleReferenceNotes: "",
     styleReferenceDataUrl: null,
+    castStyleAnchorCharacterId: null,
+    castStyleAnchorVersionId: null,
+    castStyleAnchorName: "",
+    castStyleAnchorNotes: "",
+    castStyleAnchorDataUrl: null,
+    fashionReferenceName: "",
+    fashionReferenceNotes: "",
+    fashionReferenceDataUrl: null,
+    fashionCuratedWardrobe: [],
+    fashionCuratedProps: [],
     name: "",
     planetOrRealm: "",
     timePeriod: "",
@@ -672,6 +682,9 @@ export function isWorldConfigured(world?: StoryWorld | null): boolean {
   return Boolean(
     world.settingPreset !== "custom" ||
     world.styleReferenceDataUrl ||
+    world.castStyleAnchorDataUrl ||
+    world.fashionReferenceDataUrl ||
+    Boolean(world.fashionReferenceNotes?.trim()) ||
     world.name.trim() ||
     world.planetOrRealm.trim() ||
     world.timePeriod.trim() ||

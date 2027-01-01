@@ -94,6 +94,8 @@ const lookRequestSchema = z.object({
       societyAndCulture: z.string().max(800).default(""),
       rulesAndConstraints: z.string().max(800).default(""),
       forbiddenElements: z.array(z.string().max(80)).max(30).default([]),
+      fashionReferenceName: z.string().max(120).optional().default(""),
+      fashionReferenceNotes: z.string().max(2000).optional().default(""),
     })
     .nullable()
     .optional(),
@@ -153,6 +155,15 @@ const lookRequestSchema = z.object({
     })
     .nullable()
     .optional(),
+  castStyleAnchor: z
+    .object({
+      name: z.string().max(140).optional().default(""),
+      notes: z.string().max(2000).optional().default(""),
+      imageDataUrl: z.string().max(2_500_000).nullable().optional(),
+      isRestyle: z.boolean().optional().default(false),
+    })
+    .nullable()
+    .optional(),
   baseReference: z
     .object({
       versionId: z.string().max(80),
@@ -161,6 +172,7 @@ const lookRequestSchema = z.object({
     })
     .nullable()
     .optional(),
+  markupGuideImageDataUrl: z.string().max(2_500_000).nullable().optional(),
   remixRefs: z
     .array(
       z.object({
@@ -268,7 +280,9 @@ export async function POST(request: Request) {
     editInstruction,
     operationLabel,
     worldStyleReference,
+    castStyleAnchor,
     baseReference,
+    markupGuideImageDataUrl,
   } = parsed.data;
   const normalizedWorld: StoryWorld | null = world
     ? {
@@ -282,6 +296,8 @@ export async function POST(request: Request) {
         societyAndCulture: world.societyAndCulture,
         rulesAndConstraints: world.rulesAndConstraints,
         forbiddenElements: world.forbiddenElements,
+        fashionReferenceName: world.fashionReferenceName,
+        fashionReferenceNotes: world.fashionReferenceNotes,
         locations: [],
         updatedAt: "",
       }
@@ -325,6 +341,15 @@ export async function POST(request: Request) {
             notes: worldStyleReference.notes,
           }
         : null,
+    castStyleAnchor:
+      castStyleAnchor?.imageDataUrl || castStyleAnchor?.notes?.trim()
+        ? {
+            name: castStyleAnchor.name,
+            notes: castStyleAnchor.notes,
+            isRestyle: castStyleAnchor.isRestyle,
+          }
+        : null,
+    hasMarkupGuide: Boolean(markupGuideImageDataUrl),
   });
 
   if (!apiKey) {
@@ -341,14 +366,35 @@ export async function POST(request: Request) {
 
   const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [];
 
-  // Attach World Visual Style Reference (style-only transfer: medium, brushwork, shading, palette — NEVER copy subject)
+  // Attach Cast Style Anchor FIRST when active (1:1 studio character rendering pipeline lock!)
+  let attachedCastStyleAnchor = false;
+  if (castStyleAnchor?.imageDataUrl) {
+    const parsedCastAnchor = parseDataUrl(castStyleAnchor.imageDataUrl);
+    if (parsedCastAnchor) {
+      attachedCastStyleAnchor = true;
+      const anchorName = castStyleAnchor.name?.trim() || "Cast Style Anchor";
+      parts.push({
+        text: castStyleAnchor.isRestyle
+          ? `CAST STYLE ANCHOR IMAGE ["${anchorName}"] — TARGET RENDERING STYLE ONLY: Match THIS image's EXACT artistic rendering medium, realism-vs-stylization level, facial/eye stylization, brushwork, skin shading, edge crispness, and studio lighting rig when repainting the character from the Base Reference Image below.${castStyleAnchor.notes?.trim() ? ` Rendering DNA: ${castStyleAnchor.notes.trim()}` : ""} DO NOT copy this anchor character's face likeness, hair, gender, age, or clothes — transfer ONLY the artistic rendering pipeline and studio lighting.`
+          : `CAST STYLE ANCHOR IMAGE ["${anchorName}"] — REQUIRED CAST-WIDE ARTISTIC STYLE & STUDIO PIPELINE: This approved character from the same story defines the EXACT rendering medium, realism-vs-stylization level, facial proportion stylization (eye size, nose/lip geometry, jawline shading), skin & fabric brushwork, edge crispness, figure scale, and neutral studio lighting rig that EVERY character in this cast must share.${castStyleAnchor.notes?.trim() ? ` Rendering DNA: ${castStyleAnchor.notes.trim()}` : ""} CRITICAL: Depict a COMPLETELY DIFFERENT person matching the new character specs below — NEVER copy this anchor character's face likeness, hair color/style, age, gender, build, or outfit.`,
+      });
+      parts.push({
+        inlineData: {
+          mimeType: parsedCastAnchor.mimeType,
+          data: parsedCastAnchor.data,
+        },
+      });
+    }
+  }
+
+  // Attach World Visual Style Reference only when no Cast Style Anchor image is already locking the pipeline
   let attachedWorldStyleRef = false;
-  if (worldStyleReference?.imageDataUrl) {
+  if (!attachedCastStyleAnchor && worldStyleReference?.imageDataUrl) {
     const parsedStyleRef = parseDataUrl(worldStyleReference.imageDataUrl);
     if (parsedStyleRef) {
       attachedWorldStyleRef = true;
       parts.push({
-        text: `WORLD VISUAL STYLE REFERENCE IMAGE${worldStyleReference.name ? ` ["${worldStyleReference.name}"]` : ""} — THIS IMAGE DEFINES THE REQUIRED ARTISTIC STYLE: Replicate this exact artistic medium, brushwork, line weight, facial/eye stylization, shading, color palette harmony, and surface texture when drawing the new character below.${worldStyleReference.notes?.trim() ? ` Key style DNA to match closely: ${worldStyleReference.notes.trim()}` : ""} DO NOT copy the specific people, outfits, poses, or background scenery from this image — transfer ONLY the unmistakable artistic style onto the new character.`,
+        text: `WORLD VISUAL STYLE REFERENCE IMAGE${worldStyleReference.name ? ` ["${worldStyleReference.name}"]` : ""} — THIS IMAGE DEFINES THE REQUIRED ARTISTIC STYLE: Replicate this exact artistic medium, brushwork, line weight, facial/eye stylization, shading, color palette harmony, and surface texture when drawing the new character below.${worldStyleReference.notes?.trim() ? ` Key style DNA to match closely: ${worldStyleReference.notes.trim()}` : ""} DO NOT copy the specific people, outfits, poses, dramatic scene spotlights, wind effects, or background scenery from this image — transfer ONLY the unmistakable artistic style onto the new character.`,
       });
       parts.push({
         inlineData: {
@@ -359,19 +405,40 @@ export async function POST(request: Request) {
     }
   }
 
-  // Attach Base Reference image first when directing an iterative update or 3D turnaround angle
+  // Attach Base Reference image when directing an iterative update, cast restyle, or 3D turnaround angle
   if (baseReference?.imageDataUrl) {
     const parsedBase = parseDataUrl(baseReference.imageDataUrl);
     if (parsedBase) {
       parts.push({
-        text: editInstruction?.trim()
-          ? `Base Reference Image [${baseReference.versionLabel}] — keep this character's exact identity and apply the requested edit: ${editInstruction.trim()}`
-          : `Base Reference Image [${baseReference.versionLabel}] — keep this character's exact identity, face, hair, build, and outfit while rendering the requested turnaround view/pose.`,
+        text:
+          attachedCastStyleAnchor && castStyleAnchor?.isRestyle
+            ? `Base Reference Image [${baseReference.versionLabel}] — TARGET CHARACTER DESIGN TO PRESERVE: Keep this character's exact identity, face structure, age, hair, build, and outfit/gear, while COMPLETELY repainting them into the exact artistic rendering style and studio lighting of the Cast Style Anchor image above.${editInstruction?.trim() ? ` Also apply: ${editInstruction.trim()}` : ""}`
+            : editInstruction?.trim()
+              ? `Base Reference Image [${baseReference.versionLabel}] — keep this character's exact identity and apply the requested edit: ${editInstruction.trim()}`
+              : `Base Reference Image [${baseReference.versionLabel}] — keep this character's exact identity, face, hair, build, and outfit while rendering the requested turnaround view/pose.`,
       });
       parts.push({
         inlineData: {
           mimeType: parsedBase.mimeType,
           data: parsedBase.data,
+        },
+      });
+    }
+  }
+
+  // Attach user-painted Visual Placement Guide overlay (bright green strokes showing exact pixel path)
+  let attachedMarkupGuide = false;
+  if (markupGuideImageDataUrl) {
+    const parsedGuide = parseDataUrl(markupGuideImageDataUrl);
+    if (parsedGuide) {
+      attachedMarkupGuide = true;
+      parts.push({
+        text: `VISUAL PLACEMENT GUIDE OVERLAY — FOLLOW THE BRIGHT NEON-GREEN (#22FF66) STROKES FOR EXACT POSITION & DIRECTION: The user painted neon-green guide strokes directly onto this copy of the character to mark the EXACT pixel path, slope, and canvas side for the requested edit (${editInstruction?.trim() || "follow the painted placement guide"}). Place the requested feature strictly along the green strokes (and remove any previous misplaced version of that feature), using the clean Base Reference Image above for exact likeness and art style. CRITICAL: NEVER render any neon-green paint or guide strokes in your final output image.`,
+      });
+      parts.push({
+        inlineData: {
+          mimeType: parsedGuide.mimeType,
+          data: parsedGuide.data,
         },
       });
     }
@@ -402,18 +469,22 @@ export async function POST(request: Request) {
     spec.pose === "t_pose" && (spec.cameraView === "front" || spec.cameraView === "back");
   const aspectRatio = needsWideTposeFrame ? "1:1" : spec.framing === "full_body" ? "9:16" : "3:4";
   const referenceImagesCount =
+    (attachedCastStyleAnchor ? 1 : 0) +
     (attachedWorldStyleRef ? 1 : 0) +
     (baseReference?.imageDataUrl ? 1 : 0) +
+    (attachedMarkupGuide ? 1 : 0) +
     remixRefs.filter((r) => Boolean(r.imageDataUrl)).length;
   const resolvedOperation =
     operationLabel.trim() ||
-    (editInstruction.trim()
-      ? "Direct Update"
-      : baseReference?.imageDataUrl
-        ? `Turnaround (${spec.cameraView})`
-        : remixRefs.length > 0
-          ? `Remix (${remixRefs.length} refs)`
-          : `Clean Fresh (${spec.cameraView})`);
+    (attachedCastStyleAnchor && castStyleAnchor?.isRestyle
+      ? `Restyle -> ${castStyleAnchor.name || "Cast Anchor"}`
+      : editInstruction.trim()
+        ? "Direct Update"
+        : baseReference?.imageDataUrl
+          ? `Turnaround (${spec.cameraView})`
+          : remixRefs.length > 0
+            ? `Remix (${remixRefs.length} refs)`
+            : `Clean Fresh (${spec.cameraView})`);
   const keyFingerprint = computeKeyFingerprint(apiKey);
   const startedAt = Date.now();
 

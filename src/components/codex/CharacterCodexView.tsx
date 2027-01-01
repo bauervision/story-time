@@ -7,6 +7,7 @@ import {
   Link2,
   MapPin,
   Palette,
+  Pin,
   Plus,
   Quote,
   Search,
@@ -24,6 +25,8 @@ import {
 import { CharacterStagePanel } from "@/components/codex/CharacterStagePanel";
 import { EnneagramPanel } from "@/components/codex/EnneagramPanel";
 import { InlineConfirm } from "@/components/ui/InlineConfirm";
+import type { ApiUsageEvent } from "@/lib/api-usage";
+import { recordClientUsageEvent } from "@/lib/api-usage-client";
 import {
   ARCHETYPE_PRESETS,
   BEAT_TYPE_META,
@@ -32,6 +35,7 @@ import {
 } from "@/lib/constants";
 import { createEmptyLookSpec, formatEnneagramBadge, formatEnneagramName } from "@/lib/enneagram";
 import { orderNodesTopologically } from "@/lib/graph";
+import { compressStyleReferenceDataUrl, loadLookImage } from "@/lib/image-store";
 import {
   generateRandomCharacterPatch,
   type RandomAgeGroup,
@@ -46,6 +50,7 @@ import type {
   CharacterRole,
   LookRemixReference,
   StoryProject,
+  StoryWorld,
 } from "@/types/story";
 
 interface CharacterCodexViewProps {
@@ -58,6 +63,7 @@ interface CharacterCodexViewProps {
   onLaunchCheck: (characterId: string, nodeId?: string) => void;
   onJumpToNode: (nodeId: string) => void;
   onJumpToWorld?: () => void;
+  onUpdateWorld?: (patch: Partial<StoryWorld>) => void;
   onJumpToMapRegion?: (mapNodeId?: string, regionId?: string) => void;
   onOpenExampleStory?: () => void;
   onOpenApiUsage?: () => void;
@@ -75,6 +81,7 @@ export function CharacterCodexView({
   onLaunchCheck,
   onJumpToNode,
   onJumpToWorld,
+  onUpdateWorld,
   onJumpToMapRegion,
   onOpenExampleStory,
   onOpenApiUsage,
@@ -89,6 +96,9 @@ export function CharacterCodexView({
   const [stageCollapsed, setStageCollapsed] = useState(false);
   const [remixRefs, setRemixRefs] = useState<LookRemixReference[]>([]);
   const [rollAgeGroup, setRollAgeGroup] = useState<RandomAgeGroup>("adult");
+  const [analyzingCastAnchor, setAnalyzingCastAnchor] = useState(false);
+  const [markupDrawMode, setMarkupDrawMode] = useState(false);
+  const [markupGuideDataUrl, setMarkupGuideDataUrl] = useState<string | null>(null);
   const stageRenderActionRef = useRef<(() => void) | null>(null);
   const [stageRenderStatus, setStageRenderStatus] = useState<LookStudioRenderState>({
     generating: false,
@@ -138,10 +148,17 @@ export function CharacterCodexView({
     [story.characters, filteredCharacters, selectedCharacterId],
   );
 
-  // Clear cross-version remix tray when switching characters
+  // Clear cross-version remix tray & markup guide when switching characters or active version
   useEffect(() => {
     setRemixRefs([]);
+    setMarkupDrawMode(false);
+    setMarkupGuideDataUrl(null);
   }, [activeCharacter?.id]);
+
+  useEffect(() => {
+    setMarkupDrawMode(false);
+    setMarkupGuideDataUrl(null);
+  }, [activeCharacter?.activeLookVersionId]);
 
   const orderedNodes = useMemo(
     () => orderNodesTopologically(story.nodes, story.edges),
@@ -288,6 +305,84 @@ export function CharacterCodexView({
     [story.worldMap, activeCharacter],
   );
 
+  // Suggest an existing rendered cast member as Cast Style Anchor if none is pinned yet
+  const suggestedCastAnchor = useMemo(() => {
+    if (story.world?.castStyleAnchorDataUrl || !activeCharacter) return null;
+    for (const candidate of story.characters) {
+      if (candidate.id === activeCharacter.id) continue;
+      const versions = candidate.lookVersions ?? [];
+      const activeVer =
+        versions.find((v) => v.id === candidate.activeLookVersionId && v.thumbnailDataUrl) ??
+        [...versions].reverse().find((v) => Boolean(v.thumbnailDataUrl));
+      if (activeVer) {
+        return { character: candidate, version: activeVer };
+      }
+    }
+    return null;
+  }, [story.world?.castStyleAnchorDataUrl, story.characters, activeCharacter]);
+
+  const handlePinCastStyleAnchor = useCallback(
+    async (targetChar: CharacterProfile, version: CharacterLookVersion) => {
+      if (!onUpdateWorld) return;
+      const fullRes = version.imageStorageKey ? await loadLookImage(version.imageStorageKey) : null;
+      const rawSrc = fullRes ?? version.thumbnailDataUrl;
+      if (!rawSrc) return;
+
+      const compressed = await compressStyleReferenceDataUrl(rawSrc);
+      const anchorName = `${targetChar.name || "Character"} (${version.version})`;
+
+      onUpdateWorld({
+        castStyleAnchorCharacterId: targetChar.id,
+        castStyleAnchorVersionId: version.id,
+        castStyleAnchorName: anchorName,
+        castStyleAnchorDataUrl: compressed,
+        castStyleAnchorNotes: "",
+      });
+
+      // Silently calibrate exact Rendering Pipeline DNA from the pinned anchor
+      setAnalyzingCastAnchor(true);
+      try {
+        const res = await fetch("/api/world-style-analyze", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            imageDataUrl: compressed,
+            storyTitle: story.title,
+            mode: "cast_anchor",
+          }),
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          styleDescription?: string;
+          usageEvent?: ApiUsageEvent;
+        };
+        if (data.usageEvent) {
+          recordClientUsageEvent(data.usageEvent);
+        }
+        if (res.ok && data.styleDescription?.trim()) {
+          onUpdateWorld({
+            castStyleAnchorNotes: data.styleDescription.trim(),
+          });
+        }
+      } catch {
+        // Non-blocking: visual anchor image still works even if DNA analysis fails/offline.
+      } finally {
+        setAnalyzingCastAnchor(false);
+      }
+    },
+    [onUpdateWorld, story.title],
+  );
+
+  const handleClearCastStyleAnchor = useCallback(() => {
+    if (!onUpdateWorld) return;
+    onUpdateWorld({
+      castStyleAnchorCharacterId: null,
+      castStyleAnchorVersionId: null,
+      castStyleAnchorName: "",
+      castStyleAnchorNotes: "",
+      castStyleAnchorDataUrl: null,
+    });
+  }, [onUpdateWorld]);
+
   return (
     <div className="flex h-full w-full overflow-hidden">
       {/* Left Character Roster */}
@@ -389,6 +484,16 @@ export function CharacterCodexView({
                             {lookCount} {lookCount === 1 ? "look" : "looks"}
                           </span>
                         )}
+                        {story.world?.castStyleAnchorCharacterId === char.id &&
+                          story.world?.castStyleAnchorDataUrl && (
+                            <span
+                              title="Pinned as Cast Style Anchor — other characters match this character's exact visual rendering style"
+                              className="inline-flex items-center gap-0.5 rounded border border-amber-400/45 bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-semibold text-amber-200"
+                            >
+                              <Pin className="h-2.5 w-2.5" />
+                              Style Anchor
+                            </span>
+                          )}
                       </div>
                     </div>
                   </div>
@@ -424,6 +529,45 @@ export function CharacterCodexView({
               ? story.world.styleReferenceName || "Custom Style"
               : undefined
           }
+          castStyleAnchorVersionId={story.world?.castStyleAnchorVersionId ?? null}
+          castStyleAnchorName={
+            story.world?.castStyleAnchorDataUrl
+              ? story.world.castStyleAnchorName || "Cast Anchor"
+              : undefined
+          }
+          castStyleAnchorIsOther={Boolean(
+            story.world?.castStyleAnchorDataUrl &&
+            story.world.castStyleAnchorCharacterId !== activeCharacter.id,
+          )}
+          analyzingCastAnchor={analyzingCastAnchor}
+          suggestedCastAnchorLabel={
+            suggestedCastAnchor ? suggestedCastAnchor.character.name || "Cast Member" : undefined
+          }
+          onPinAsCastStyleAnchor={
+            onUpdateWorld
+              ? (ver) => {
+                  void handlePinCastStyleAnchor(activeCharacter, ver);
+                }
+              : undefined
+          }
+          onClearCastStyleAnchor={onUpdateWorld ? handleClearCastStyleAnchor : undefined}
+          onPinSuggestedCastAnchor={
+            suggestedCastAnchor && onUpdateWorld
+              ? () => {
+                  void handlePinCastStyleAnchor(
+                    suggestedCastAnchor.character,
+                    suggestedCastAnchor.version,
+                  );
+                }
+              : undefined
+          }
+          markupDrawMode={markupDrawMode}
+          hasMarkupGuide={Boolean(markupGuideDataUrl)}
+          onToggleMarkupDrawMode={() => {
+            setMarkupDrawMode((prev) => !prev);
+            setActiveTab("look");
+          }}
+          onChangeMarkupGuide={setMarkupGuideDataUrl}
           stageRenderStatus={stageRenderStatus}
           rollAgeGroup={rollAgeGroup}
           onChangeRollAgeGroup={setRollAgeGroup}
@@ -674,6 +818,20 @@ export function CharacterCodexView({
                   rollAgeGroup={rollAgeGroup}
                   onChangeRollAgeGroup={setRollAgeGroup}
                   stageOpenOnDesktop={!stageCollapsed}
+                  analyzingCastAnchor={analyzingCastAnchor}
+                  suggestedCastAnchor={suggestedCastAnchor}
+                  onPinCastStyleAnchor={onUpdateWorld ? handlePinCastStyleAnchor : undefined}
+                  onClearCastStyleAnchor={onUpdateWorld ? handleClearCastStyleAnchor : undefined}
+                  markupGuideDataUrl={markupGuideDataUrl}
+                  markupDrawMode={markupDrawMode}
+                  onToggleMarkupDrawMode={() => {
+                    if (stageCollapsed) setStageCollapsed(false);
+                    setMarkupDrawMode((prev) => !prev);
+                  }}
+                  onClearMarkupGuide={() => {
+                    setMarkupDrawMode(false);
+                    setMarkupGuideDataUrl(null);
+                  }}
                 />
               </div>
             ) : (

@@ -1719,6 +1719,7 @@ export function StoryWorkspace() {
             onLaunchCheck={handleLaunchCheck}
             onJumpToNode={handleJumpToNode}
             onJumpToWorld={() => setActiveTab("world")}
+            onUpdateWorld={handleUpdateWorld}
             onJumpToMapRegion={handleJumpToMapRegion}
             onOpenExampleStory={handleOpenExampleStory}
             onOpenApiUsage={() => {

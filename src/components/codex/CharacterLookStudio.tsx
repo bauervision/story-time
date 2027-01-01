@@ -13,9 +13,12 @@ import {
   ImagePlus,
   Layers,
   Loader2,
+  Paintbrush,
   PauseCircle,
   PawPrint,
+  Pin,
   RotateCw,
+  Shirt,
   Sparkles,
   Upload,
   User,
@@ -94,6 +97,17 @@ interface CharacterLookStudioProps {
   rollAgeGroup?: RandomAgeGroup;
   onChangeRollAgeGroup?: (age: RandomAgeGroup) => void;
   stageOpenOnDesktop?: boolean;
+  analyzingCastAnchor?: boolean;
+  suggestedCastAnchor?: { character: CharacterProfile; version: CharacterLookVersion } | null;
+  onPinCastStyleAnchor?: (
+    targetChar: CharacterProfile,
+    version: CharacterLookVersion,
+  ) => Promise<void> | void;
+  onClearCastStyleAnchor?: () => void;
+  markupGuideDataUrl?: string | null;
+  markupDrawMode?: boolean;
+  onToggleMarkupDrawMode?: () => void;
+  onClearMarkupGuide?: () => void;
 }
 
 function normalizeSpec(raw?: Partial<CharacterLookSpec> | null): CharacterLookSpec {
@@ -130,6 +144,14 @@ export function CharacterLookStudio({
   rollAgeGroup = "adult",
   onChangeRollAgeGroup,
   stageOpenOnDesktop = false,
+  analyzingCastAnchor = false,
+  suggestedCastAnchor = null,
+  onPinCastStyleAnchor,
+  onClearCastStyleAnchor,
+  markupGuideDataUrl = null,
+  markupDrawMode = false,
+  onToggleMarkupDrawMode,
+  onClearMarkupGuide,
 }: CharacterLookStudioProps) {
   const spec = useMemo(() => normalizeSpec(character.lookSpec), [character.lookSpec]);
   const versions = useMemo(() => character.lookVersions ?? [], [character.lookVersions]);
@@ -161,9 +183,19 @@ export function CharacterLookStudio({
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [imageGenPaused, setImageGenPaused] = useState(false);
   const [useWorldStyleRef, setUseWorldStyleRef] = useState(true);
+  const [useCastStyleAnchor, setUseCastStyleAnchor] = useState(true);
   const [showOverrideInput, setShowOverrideInput] = useState(
     Boolean(spec.worldConflictOverride?.trim()),
   );
+
+  const hasCastAnchorForOther = Boolean(
+    world.castStyleAnchorDataUrl && world.castStyleAnchorCharacterId !== character.id,
+  );
+  const castAnchorActiveForFresh = hasCastAnchorForOther && useCastStyleAnchor;
+  const castAnchorShortName = useMemo(() => {
+    const raw = (world.castStyleAnchorName || "Cast Anchor").trim();
+    return raw.replace(/\s*\(v\d+\.\d+\)\s*$/i, "").trim() || "Cast Anchor";
+  }, [world.castStyleAnchorName]);
 
   // Full-resolution cache from IndexedDB for versions of this character
   const [fullImages, setFullImages] = useState<Record<string, string>>({});
@@ -306,6 +338,14 @@ export function CharacterLookStudio({
                 notes: world.styleReferenceNotes,
               }
             : null,
+        castStyleAnchor:
+          castAnchorActiveForFresh && renderMode === "fresh"
+            ? {
+                name: world.castStyleAnchorName,
+                notes: world.castStyleAnchorNotes,
+                isRestyle: false,
+              }
+            : null,
       }),
     [
       character,
@@ -319,6 +359,7 @@ export function CharacterLookStudio({
       activeImageSrc,
       renderMode,
       useWorldStyleRef,
+      castAnchorActiveForFresh,
     ],
   );
 
@@ -468,6 +509,7 @@ export function CharacterLookStudio({
     specOverride?: Partial<CharacterLookSpec>;
     editInstruction?: string;
     useActiveAsBase?: boolean;
+    restyleToCastAnchor?: boolean;
     customLabel?: string;
     makeActive?: boolean;
   }) {
@@ -483,13 +525,22 @@ export function CharacterLookStudio({
       ...(options?.specOverride ?? {}),
     };
     const editNote = (options?.editInstruction ?? "").trim();
-    const targetBase = baseVersion ?? activeVersion;
+    const isRestyle = Boolean(options?.restyleToCastAnchor && world.castStyleAnchorDataUrl);
+    const useMarkupGuide = Boolean(
+      markupGuideDataUrl && (options?.useActiveAsBase || Boolean(editNote)),
+    );
+    const targetBase = useMarkupGuide
+      ? (activeVersion ?? baseVersion)
+      : (baseVersion ?? activeVersion);
     const attachBase =
       Boolean(targetBase) &&
-      (options?.useActiveAsBase ?? (renderMode === "refine" || Boolean(editNote)));
+      (options?.useActiveAsBase ??
+        (renderMode === "refine" || Boolean(editNote) || isRestyle || useMarkupGuide));
 
     const statusTag = options?.customLabel || nextVersion.version;
-    setGeneratingStatus(`Rendering ${statusTag}...`);
+    setGeneratingStatus(
+      isRestyle ? `Matching ${castAnchorShortName}'s style...` : `Rendering ${statusTag}...`,
+    );
 
     try {
       let baseReference: {
@@ -522,24 +573,45 @@ export function CharacterLookStudio({
         }),
       );
 
+      const attachCastAnchorImage = Boolean(
+        world.castStyleAnchorDataUrl && (isRestyle || (!baseReference && castAnchorActiveForFresh)),
+      );
+
+      const castStyleAnchorPayload =
+        attachCastAnchorImage ||
+        (world.castStyleAnchorDataUrl && world.castStyleAnchorNotes?.trim())
+          ? {
+              name: world.castStyleAnchorName ?? "",
+              notes: world.castStyleAnchorNotes ?? "",
+              imageDataUrl: attachCastAnchorImage ? (world.castStyleAnchorDataUrl ?? null) : null,
+              isRestyle,
+            }
+          : null;
+
       const operationLabel = options?.customLabel
         ? options.customLabel
-        : editNote
-          ? "Direct Update"
-          : remixRefs.length > 0
-            ? `Remix (${remixRefs.length} refs)`
-            : attachBase
-              ? `Refine (${LOOK_CAMERA_VIEW_META[effectiveSpec.cameraView].shortLabel})`
-              : `Clean Fresh (${LOOK_CAMERA_VIEW_META[effectiveSpec.cameraView].shortLabel})`;
+        : isRestyle
+          ? `Restyle -> ${castAnchorShortName}`
+          : editNote
+            ? "Direct Update"
+            : remixRefs.length > 0
+              ? `Remix (${remixRefs.length} refs)`
+              : attachBase
+                ? `Refine (${LOOK_CAMERA_VIEW_META[effectiveSpec.cameraView].shortLabel})`
+                : attachCastAnchorImage
+                  ? `Fresh (${LOOK_CAMERA_VIEW_META[effectiveSpec.cameraView].shortLabel} · Cast Anchor)`
+                  : `Clean Fresh (${LOOK_CAMERA_VIEW_META[effectiveSpec.cameraView].shortLabel})`;
 
-      // Attach World Style Reference image on fresh passes; on baseReference turnarounds/edits,
-      // send the Style DNA text (zero extra image tokens) so the exact artistic style stays locked.
+      // When Cast Style Anchor image is locking the cast pipeline, send World Style Ref notes text ONLY
+      // (zero extra image tokens and no scene-vs-studio style conflict). Otherwise send World Style Ref
+      // image on fresh passes and notes-only on baseReference turnarounds/edits.
       const worldStyleReference =
         useWorldStyleRef && world.styleReferenceDataUrl
           ? {
               name: world.styleReferenceName ?? "",
               notes: world.styleReferenceNotes ?? "",
-              imageDataUrl: baseReference ? null : world.styleReferenceDataUrl,
+              imageDataUrl:
+                baseReference || attachCastAnchorImage ? null : world.styleReferenceDataUrl,
             }
           : null;
 
@@ -567,7 +639,9 @@ export function CharacterLookStudio({
           editInstruction: editNote,
           operationLabel,
           worldStyleReference,
+          castStyleAnchor: castStyleAnchorPayload,
           baseReference,
+          markupGuideImageDataUrl: useMarkupGuide && baseReference ? markupGuideDataUrl : null,
         }),
       });
 
@@ -604,9 +678,11 @@ export function CharacterLookStudio({
               {
                 versionId: baseReference.versionId,
                 versionLabel: baseReference.versionLabel,
-                takeWhat: editNote
-                  ? `Direct update: ${editNote}`
-                  : `Turnaround (${LOOK_CAMERA_VIEW_META[effectiveSpec.cameraView].shortLabel} · ${LOOK_POSE_META[effectiveSpec.pose].shortLabel})`,
+                takeWhat: isRestyle
+                  ? `Restyled to match ${world.castStyleAnchorName || "Cast Anchor"}${editNote ? ` + ${editNote}` : ""}`
+                  : editNote
+                    ? `Direct update: ${editNote}`
+                    : `Turnaround (${LOOK_CAMERA_VIEW_META[effectiveSpec.cameraView].shortLabel} · ${LOOK_POSE_META[effectiveSpec.pose].shortLabel})`,
               },
             ]
           : []),
@@ -631,6 +707,9 @@ export function CharacterLookStudio({
 
       if (editNote && !options?.specOverride) {
         setDirectEditText("");
+      }
+      if (useMarkupGuide && onClearMarkupGuide) {
+        onClearMarkupGuide();
       }
     } catch (err: unknown) {
       const detail = err instanceof Error && err.message ? ` (${err.message})` : "";
@@ -895,18 +974,86 @@ export function CharacterLookStudio({
                 <span className="rounded bg-black/30 border border-white/10 px-1.5 py-0.5 text-[10px] font-medium text-sky-200">
                   Style: {worldStyleMeta.shortLabel}
                 </span>
+                {world.castStyleAnchorDataUrl ? (
+                  <span className="inline-flex items-center gap-1 rounded-md border border-amber-400/50 bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-semibold text-amber-100">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (hasCastAnchorForOther) {
+                          setUseCastStyleAnchor((prev) => !prev);
+                        }
+                      }}
+                      title={
+                        !hasCastAnchorForOther
+                          ? "This character is your story's Cast Style Anchor — other characters match their exact look"
+                          : useCastStyleAnchor
+                            ? "Cast Style Anchor is LOCKED for this character — click to mute for this render"
+                            : "Cast Style Anchor is muted for this character — click to re-enable"
+                      }
+                      className={`inline-flex items-center gap-1.5 transition-opacity ${
+                        hasCastAnchorForOther && !useCastStyleAnchor
+                          ? "opacity-55 line-through"
+                          : ""
+                      }`}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={world.castStyleAnchorDataUrl}
+                        alt={world.castStyleAnchorName || "Cast anchor"}
+                        className="h-3.5 w-3.5 rounded-sm object-cover object-top"
+                      />
+                      <Pin className="h-2.5 w-2.5 text-amber-300" />
+                      <span>
+                        Cast Anchor: {world.castStyleAnchorName || "Pinned"}
+                        {analyzingCastAnchor ? " · Calibrating..." : ""}
+                      </span>
+                    </button>
+                    {onClearCastStyleAnchor && (
+                      <button
+                        type="button"
+                        onClick={onClearCastStyleAnchor}
+                        title="Unpin Cast Style Anchor"
+                        className="ml-0.5 rounded p-0.5 text-amber-200/80 hover:bg-black/30 hover:text-white"
+                      >
+                        <X className="h-2.5 w-2.5" />
+                      </button>
+                    )}
+                  </span>
+                ) : (
+                  suggestedCastAnchor &&
+                  onPinCastStyleAnchor && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        void onPinCastStyleAnchor(
+                          suggestedCastAnchor.character,
+                          suggestedCastAnchor.version,
+                        )
+                      }
+                      title={`Lock every character in this story to ${suggestedCastAnchor.character.name || "this character"}'s exact visual style`}
+                      className="inline-flex items-center gap-1 rounded-md border border-amber-400/45 bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-100 hover:bg-amber-500/25 transition-colors"
+                    >
+                      <Pin className="h-2.5 w-2.5 text-amber-300" />
+                      Lock Cast Style to {suggestedCastAnchor.character.name || "Rendered Cast"}
+                    </button>
+                  )
+                )}
                 {world.styleReferenceDataUrl && (
                   <button
                     type="button"
                     onClick={() => setUseWorldStyleRef((prev) => !prev)}
                     title={
-                      useWorldStyleRef
-                        ? "World Style Reference image is active for fresh renders — click to mute for this character"
-                        : "World Style Reference image is muted — click to re-enable"
+                      castAnchorActiveForFresh
+                        ? "Cast Style Anchor leads fresh renders; World Style DNA still informs palette & world tone"
+                        : useWorldStyleRef
+                          ? "World Style Reference image is active for fresh renders — click to mute for this character"
+                          : "World Style Reference image is muted — click to re-enable"
                     }
                     className={`inline-flex items-center gap-1.5 rounded-md border px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
                       useWorldStyleRef
-                        ? "border-indigo-400/50 bg-indigo-500/20 text-indigo-100"
+                        ? castAnchorActiveForFresh
+                          ? "border-indigo-400/30 bg-indigo-500/10 text-indigo-200/80"
+                          : "border-indigo-400/50 bg-indigo-500/20 text-indigo-100"
                         : "border-white/10 bg-black/25 text-slate-400 line-through"
                     }`}
                   >
@@ -917,6 +1064,17 @@ export function CharacterLookStudio({
                       className="h-3.5 w-3.5 rounded-sm object-cover"
                     />
                     Ref: {world.styleReferenceName || "Custom"}
+                  </button>
+                )}
+                {world.fashionReferenceNotes?.trim() && (
+                  <button
+                    type="button"
+                    onClick={onJumpToWorld}
+                    title={`World Fashion Direction active (wardrobe only — preserves your art style): ${world.fashionReferenceNotes.trim()}`}
+                    className="inline-flex items-center gap-1 rounded-md border border-fuchsia-400/45 bg-fuchsia-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-fuchsia-200 hover:bg-fuchsia-500/25 transition-colors"
+                  >
+                    <Shirt className="h-2.5 w-2.5 text-fuchsia-300" />
+                    Fashion: {world.fashionReferenceName || "Custom"}
                   </button>
                 )}
                 {(world.name || world.planetOrRealm || world.timePeriod) && (
@@ -1065,6 +1223,37 @@ export function CharacterLookStudio({
                         Direct Update to {baseVersion?.version ?? activeVersion.version}
                       </span>
                       <div className="flex items-center gap-1.5">
+                        {onToggleMarkupDrawMode && (
+                          <button
+                            type="button"
+                            onClick={onToggleMarkupDrawMode}
+                            title="Paint a bright green placement guide directly on the character stage (with Face Zoom!) for 100% accurate scar/birthmark/prop placement"
+                            className={`inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-semibold transition-colors ${
+                              markupDrawMode
+                                ? "border-emerald-400 bg-emerald-500/30 text-emerald-100"
+                                : markupGuideDataUrl
+                                  ? "border-emerald-400/60 bg-emerald-500/20 text-emerald-200"
+                                  : "border-[#2C3754] bg-[#0B0F18] text-slate-300 hover:border-emerald-400/50 hover:text-emerald-200"
+                            }`}
+                          >
+                            <Paintbrush className="h-2.5 w-2.5 text-emerald-300" />
+                            {markupDrawMode
+                              ? "Drawing..."
+                              : markupGuideDataUrl
+                                ? "Green Guide ✓"
+                                : "Draw Guide"}
+                          </button>
+                        )}
+                        {markupGuideDataUrl && onClearMarkupGuide && (
+                          <button
+                            type="button"
+                            onClick={onClearMarkupGuide}
+                            title="Clear painted green guide"
+                            className="rounded p-0.5 text-emerald-300/80 hover:bg-black/30 hover:text-white"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        )}
                         {imageVersions.length > 1 && (
                           <select
                             aria-label="Choose base version for edits and turnarounds"
@@ -1088,26 +1277,57 @@ export function CharacterLookStudio({
                       rows={2}
                       value={directEditText}
                       onChange={(e) => setDirectEditText(e.target.value)}
-                      placeholder='e.g. "Remove the jacket, make the boot on the right taller, add a chain to the left boot" (left/right = screen side, or say "her right")'
+                      placeholder={
+                        markupGuideDataUrl
+                          ? 'Describe what goes along your green guide (e.g. "Move the dark birthmark to follow the green guide line cleanly")'
+                          : 'e.g. "Move the birthmark from her right hairline down to her left jaw" — or click Draw Guide to paint the exact path'
+                      }
                       className="w-full resize-none rounded-lg border border-[#28334D] bg-[#0B0F18] px-2.5 py-1.5 text-xs text-slate-100 placeholder:text-slate-500 focus:border-indigo-400 focus:outline-none"
                     />
-                    <button
-                      type="submit"
-                      disabled={!directEditText.trim() || generating || imageGenPaused}
-                      className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-40 transition-colors"
-                    >
-                      {generating ? (
-                        <>
-                          <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          {generatingStatus || "Applying update..."}
-                        </>
-                      ) : (
-                        <>
-                          <Sparkles className="h-3.5 w-3.5" />
-                          Apply Direct Update ({nextVersion.version})
-                        </>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <button
+                        type="submit"
+                        disabled={!directEditText.trim() || generating || imageGenPaused}
+                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-indigo-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-indigo-500 disabled:opacity-40 transition-colors"
+                      >
+                        {generating ? (
+                          <>
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            {generatingStatus || "Applying update..."}
+                          </>
+                        ) : (
+                          <>
+                            <Sparkles className="h-3.5 w-3.5" />
+                            Apply Direct Update ({nextVersion.version})
+                          </>
+                        )}
+                      </button>
+                      {hasCastAnchorForOther && (
+                        <button
+                          type="button"
+                          disabled={generating || imageGenPaused}
+                          onClick={() =>
+                            void runAiRender({
+                              useActiveAsBase: true,
+                              restyleToCastAnchor: true,
+                              editInstruction: directEditText.trim(),
+                              specOverride: {
+                                framing: "full_body",
+                                cameraView: "front",
+                                backgroundMode: "no_background",
+                              },
+                              customLabel: `Style: ${castAnchorShortName}`,
+                              makeActive: true,
+                            })
+                          }
+                          title={`Keep ${character.name || "this character"}'s face & outfit from ${baseVersion?.version ?? activeVersion.version}, and repaint them into ${castAnchorShortName}'s exact rendering style & studio lighting`}
+                          className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-amber-400/50 bg-amber-500/20 px-2.5 py-1.5 text-xs font-semibold text-amber-100 hover:bg-amber-500/30 disabled:opacity-40 transition-colors shrink-0"
+                        >
+                          <Pin className="h-3.5 w-3.5 text-amber-300" />
+                          Restyle -&gt; {castAnchorShortName}
+                        </button>
                       )}
-                    </button>
+                    </div>
                   </form>
 
                   <div className="rounded-xl border border-emerald-500/30 bg-emerald-950/15 p-3 flex flex-col justify-between space-y-2">
@@ -1505,7 +1725,11 @@ export function CharacterLookStudio({
                     </label>
                     {worldReady && !isCreature && (
                       <span className="text-[10px] text-slate-500">
-                        Curated for {worldPreset.shortLabel} — click to apply
+                        Curated for{" "}
+                        {(world.fashionCuratedWardrobe?.length ?? 0) > 0
+                          ? world.fashionReferenceName || "World Fashion"
+                          : worldPreset.shortLabel}{" "}
+                        — click to apply
                       </span>
                     )}
                   </div>
@@ -1517,34 +1741,57 @@ export function CharacterLookStudio({
                       isCreature
                         ? "e.g. Calcified hide plates, broken rusted chain collar, glowing markings..."
                         : worldReady
-                          ? `e.g. ${worldPreset.curatedWardrobe[0] ?? "Weathered travel coat & boots"}...`
+                          ? `e.g. ${world.fashionCuratedWardrobe?.[0] ?? worldPreset.curatedWardrobe[0] ?? "Weathered travel coat & boots"}...`
                           : "e.g. Dirty light-grey henley, worn cargo trousers, scuffed leather boots..."
                     }
                     className="w-full rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-1.5 text-xs text-slate-200 placeholder:text-slate-500 focus:border-sky-400 focus:outline-none"
                   />
-                  {worldReady && !isCreature && worldPreset.curatedWardrobe.length > 0 && (
-                    <div className="flex flex-wrap gap-1">
-                      {worldPreset.curatedWardrobe.map((item) => {
-                        const included = spec.clothingStyle
-                          .toLowerCase()
-                          .includes(item.toLowerCase());
-                        return (
-                          <button
-                            key={item}
-                            type="button"
-                            onClick={() => appendSpecValue("clothingStyle", item)}
-                            className={`rounded-md border px-2 py-0.5 text-[10px] transition-colors text-left ${
-                              included
-                                ? "border-sky-400/55 bg-sky-500/20 text-sky-100"
-                                : "border-[#20293D] bg-[#0B0F18] text-slate-400 hover:border-sky-400/45 hover:text-slate-200"
-                            }`}
-                          >
-                            + {item}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
+                  {worldReady &&
+                    !isCreature &&
+                    ((world.fashionCuratedWardrobe?.length ?? 0) > 0 ||
+                      worldPreset.curatedWardrobe.length > 0) && (
+                      <div className="flex flex-wrap gap-1">
+                        {(world.fashionCuratedWardrobe ?? []).map((item) => {
+                          const included = spec.clothingStyle
+                            .toLowerCase()
+                            .includes(item.toLowerCase());
+                          return (
+                            <button
+                              key={`fashion-${item}`}
+                              type="button"
+                              onClick={() => appendSpecValue("clothingStyle", item)}
+                              className={`rounded-md border px-2 py-0.5 text-[10px] transition-colors text-left ${
+                                included
+                                  ? "border-fuchsia-400/60 bg-fuchsia-500/25 text-fuchsia-100"
+                                  : "border-fuchsia-400/35 bg-fuchsia-500/10 text-fuchsia-200 hover:border-fuchsia-400/60 hover:bg-fuchsia-500/20"
+                              }`}
+                            >
+                              + {item}
+                            </button>
+                          );
+                        })}
+                        {(world.fashionCuratedWardrobe?.length ?? 0) === 0 &&
+                          worldPreset.curatedWardrobe.map((item) => {
+                            const included = spec.clothingStyle
+                              .toLowerCase()
+                              .includes(item.toLowerCase());
+                            return (
+                              <button
+                                key={item}
+                                type="button"
+                                onClick={() => appendSpecValue("clothingStyle", item)}
+                                className={`rounded-md border px-2 py-0.5 text-[10px] transition-colors text-left ${
+                                  included
+                                    ? "border-sky-400/55 bg-sky-500/20 text-sky-100"
+                                    : "border-[#20293D] bg-[#0B0F18] text-slate-400 hover:border-sky-400/45 hover:text-slate-200"
+                                }`}
+                              >
+                                + {item}
+                              </button>
+                            );
+                          })}
+                      </div>
+                    )}
                 </div>
 
                 <div className="space-y-1.5">
@@ -1557,25 +1804,38 @@ export function CharacterLookStudio({
                     onChange={(e) => updateSpec({ distinctiveDetails: e.target.value })}
                     placeholder={
                       worldReady
-                        ? `e.g. ${worldPreset.curatedProps[0] ?? "Signature prop"}...`
+                        ? `e.g. ${world.fashionCuratedProps?.[0] ?? worldPreset.curatedProps[0] ?? "Signature prop"}...`
                         : "e.g. Brass caliper, ink-stained fingers, signet ring..."
                     }
                     className="w-full rounded-xl border border-[#242E44] bg-[#0B0F18] px-3 py-2 text-xs text-slate-200 placeholder:text-slate-500 focus:border-sky-400 focus:outline-none"
                   />
-                  {worldReady && worldPreset.curatedProps.length > 0 && (
-                    <div className="flex flex-wrap gap-1">
-                      {worldPreset.curatedProps.slice(0, 4).map((item) => (
-                        <button
-                          key={item}
-                          type="button"
-                          onClick={() => appendSpecValue("distinctiveDetails", item)}
-                          className="rounded-md border border-[#20293D] bg-[#0B0F18] px-2 py-0.5 text-[10px] text-slate-400 hover:border-sky-400/45 hover:text-slate-200 transition-colors text-left"
-                        >
-                          + {item}
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  {worldReady &&
+                    ((world.fashionCuratedProps?.length ?? 0) > 0 ||
+                      worldPreset.curatedProps.length > 0) && (
+                      <div className="flex flex-wrap gap-1">
+                        {(world.fashionCuratedProps?.length ?? 0) > 0
+                          ? (world.fashionCuratedProps ?? []).slice(0, 5).map((item) => (
+                              <button
+                                key={`fprop-${item}`}
+                                type="button"
+                                onClick={() => appendSpecValue("distinctiveDetails", item)}
+                                className="rounded-md border border-fuchsia-400/35 bg-fuchsia-500/10 px-2 py-0.5 text-[10px] text-fuchsia-200 hover:border-fuchsia-400/60 hover:bg-fuchsia-500/20 transition-colors text-left"
+                              >
+                                + {item}
+                              </button>
+                            ))
+                          : worldPreset.curatedProps.slice(0, 4).map((item) => (
+                              <button
+                                key={item}
+                                type="button"
+                                onClick={() => appendSpecValue("distinctiveDetails", item)}
+                                className="rounded-md border border-[#20293D] bg-[#0B0F18] px-2 py-0.5 text-[10px] text-slate-400 hover:border-sky-400/45 hover:text-slate-200 transition-colors text-left"
+                              >
+                                + {item}
+                              </button>
+                            ))}
+                      </div>
+                    )}
                 </div>
 
                 <div className="space-y-1.5">

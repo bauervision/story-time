@@ -239,7 +239,7 @@ export const ENNEAGRAM_TYPES: Record<EnneagramNumber, EnneagramTypeDefinition> =
       { wing: 8, label: "7w8 Realist", flavor: "Bold, brassy, fearless appetite for high stakes." },
     ],
     suggestedTraits: ["Restless", "Quick-witted", "Improvisational", "Charming", "Evasive"],
-    visualDemeanor: "kinetic lively energy, mischievous half-smile, dynamic windswept styling",
+    visualDemeanor: "kinetic lively energy, mischievous half-smile, alert expressive posture",
   },
   8: {
     number: 8,
@@ -568,6 +568,75 @@ export function computeNextLookVersion(
   return { major: latest.major, minor: nextMinor, version: `v${latest.major}.${nextMinor}` };
 }
 
+function buildSpatialOrientationGuide(texts: string[], cameraView: LookCameraView): string | null {
+  const combined = texts
+    .map((t) => t.trim())
+    .filter(Boolean)
+    .join(" ");
+  if (!combined || !/\b(left|right)\b/i.test(combined)) {
+    return null;
+  }
+
+  const isBack = cameraView === "back";
+  const isFrontFacing = cameraView === "front" || cameraView === "three_quarter_turn";
+  const hasPossessiveRight = /\b(her|his|their|character(?:'s)?)\s+right\b/i.test(combined);
+  const hasPossessiveLeft = /\b(her|his|their|character(?:'s)?)\s+left\b/i.test(combined);
+
+  const lines: string[] = [
+    "CRITICAL LEFT / RIGHT SCREEN-SPACE COORDINATE TRANSLATION (DO NOT MIRROR OR INVERT):",
+  ];
+
+  if (isFrontFacing) {
+    lines.push(
+      "- Because the character faces the camera (Front View), anatomical sides are OPPOSITE of viewer screen sides:",
+      '  • "her/his/their RIGHT" (anatomical right) = THE VIEWER\'S LEFT HALF of the image canvas.',
+      '  • "her/his/their LEFT" (anatomical left) = THE VIEWER\'S RIGHT HALF of the image canvas.',
+      '  • Bare "the left/right" (without her/his/their) = viewer screen-space left/right.',
+    );
+
+    // Explicitly disambiguate diagonal paths (e.g. "from her right hairline down to her left jaw")
+    const rightToLeftDiag =
+      /\b(?:from\s+)?(?:her|his|their)\s+right\b[^.!;\n]{0,80}\b(?:down\s+)?(?:to|toward|towards|across\s+to)\s+(?:her|his|their)\s+left\b/i.test(
+        combined,
+      );
+    const leftToRightDiag =
+      /\b(?:from\s+)?(?:her|his|their)\s+left\b[^.!;\n]{0,80}\b(?:down\s+)?(?:to|toward|towards|across\s+to)\s+(?:her|his|their)\s+right\b/i.test(
+        combined,
+      );
+
+    if (rightToLeftDiag) {
+      lines.push(
+        "- DIAGONAL PATH DIRECTION LOCK: Start on the VIEWER'S UPPER-LEFT side (character's anatomical right) and angle diagonally DOWNWARD TO THE VIEWER'S LOWER-RIGHT (character's anatomical left) — following a BACKSLASH `\\` slope on the image canvas (strictly NOT a forward-slash `/` slope from upper-right to lower-left!).",
+      );
+    } else if (leftToRightDiag) {
+      lines.push(
+        "- DIAGONAL PATH DIRECTION LOCK: Start on the VIEWER'S UPPER-RIGHT side (character's anatomical left) and angle diagonally DOWNWARD TO THE VIEWER'S LOWER-LEFT (character's anatomical right) — following a FORWARD-SLASH `/` slope on the image canvas (strictly NOT a backslash `\\` slope!).",
+      );
+    } else {
+      if (hasPossessiveRight) {
+        lines.push(
+          '- PLACEMENT CHECK: Every feature described as "her/his/their right" MUST appear on the LEFT half of the rendered image as viewed on screen.',
+        );
+      }
+      if (hasPossessiveLeft) {
+        lines.push(
+          '- PLACEMENT CHECK: Every feature described as "her/his/their left" MUST appear on the RIGHT half of the rendered image as viewed on screen.',
+        );
+      }
+    }
+  } else if (isBack) {
+    lines.push(
+      "- Because the character faces away from the camera (Back View), anatomical sides MATCH viewer screen sides: her/his/their RIGHT = viewer's RIGHT half of the image; her/his/their LEFT = viewer's LEFT half of the image.",
+    );
+  } else {
+    lines.push(
+      "- Respect anatomical vs viewer left/right carefully according to the requested side profile orientation without mirroring asymmetrical features.",
+    );
+  }
+
+  return lines.join("\n");
+}
+
 export function buildCharacterLookPrompt(params: {
   character: Pick<CharacterProfile, "name" | "role" | "gender" | "archetype" | "enneagram">;
   storyTitle: string;
@@ -578,6 +647,8 @@ export function buildCharacterLookPrompt(params: {
   editInstruction?: string;
   baseVersionLabel?: string;
   customStyleReference?: { name?: string; notes?: string } | null;
+  castStyleAnchor?: { name?: string; notes?: string; isRestyle?: boolean } | null;
+  hasMarkupGuide?: boolean;
 }): string {
   const {
     character,
@@ -589,6 +660,8 @@ export function buildCharacterLookPrompt(params: {
     editInstruction,
     baseVersionLabel,
     customStyleReference,
+    castStyleAnchor,
+    hasMarkupGuide,
   } = params;
   const styleMeta = LOOK_ART_STYLE_META[spec.artStyle] ?? LOOK_ART_STYLE_META.cinematic_portrait;
   const framingMeta = LOOK_FRAMING_META[spec.framing ?? "full_body"] ?? LOOK_FRAMING_META.full_body;
@@ -630,16 +703,37 @@ export function buildCharacterLookPrompt(params: {
 
   const hasCustomStyleRef = Boolean(customStyleReference);
   const customStyleNotes = customStyleReference?.notes?.trim() || "";
-  const visualStyleLine = baseVersionLabel
-    ? `Visual Style: STRICTLY PRESERVE THE EXACT ARTISTIC RENDERING STYLE, MEDIUM, SHADING, LIGHTING, BRUSHWORK, AND SURFACE TEXTURE OF ATTACHED BASE IMAGE [${baseVersionLabel}]${
-        customStyleNotes ? ` (${customStyleNotes})` : ""
-      } — do NOT convert to a different art style, do NOT flatten painterly/3D shading into 2D outlines, and do NOT change the rendering medium.${isModelingSheet ? " Keep proportions anatomically consistent, evenly lit, and clean for 3D modeling reference." : ""}`
-    : hasCustomStyleRef
-      ? `PRIMARY VISUAL STYLE (STRICTLY REPLICATE ATTACHED WORLD STYLE REFERENCE${customStyleReference?.name ? ` "${customStyleReference.name}"` : ""}):\n${
-          customStyleNotes ||
-          "Faithfully reproduce the exact artistic medium, linework/brushwork, facial and eye stylization, shading technique, color palette harmony, and surface texture shown in the attached World Style Reference image."
-        }\nCRITICAL STYLE-TRANSFER RULE: Every brushstroke, line weight, eye/face proportion, skin shading style, fabric rendering, and color harmony MUST look as though painted/illustrated by the EXACT same artist and in the EXACT same medium as the World Style Reference image — do NOT default to generic modern digital concept art or photorealistic 3D. Copy ONLY the artistic style (never copy the person, outfit, or background scenery from the reference).${isModelingSheet ? " Keep proportions anatomically consistent, evenly lit, and clean for 3D modeling reference." : ""}`
-      : `Visual Style: ${styleMeta.promptCue}.${isModelingSheet ? " Keep proportions anatomically consistent, evenly lit, and clean for 3D modeling reference." : ""}`;
+  const hasCastStyleAnchor = Boolean(castStyleAnchor);
+  const castAnchorName = castStyleAnchor?.name?.trim() || "Cast Style Anchor";
+  const castAnchorNotes = castStyleAnchor?.notes?.trim() || "";
+  const isCastRestyle = Boolean(castStyleAnchor?.isRestyle && baseVersionLabel);
+
+  const visualStyleLine = isCastRestyle
+    ? `PRIMARY VISUAL STYLE — CAST STYLE TRANSFER TO MATCH [${castAnchorName}]:\nCOMPLETELY REPAINT the character from [${baseVersionLabel}] into the EXACT artistic rendering pipeline, realism-vs-stylization level, facial/eye stylization, brushwork texture, line/edge crispness, skin shading finish, and studio lighting rig of the attached CAST STYLE ANCHOR [${castAnchorName}].${
+        castAnchorNotes ? `\nCast Anchor Rendering DNA: ${castAnchorNotes}` : ""
+      }${customStyleNotes ? `\nWorld Visual Direction: ${customStyleNotes}` : ""}\nCRITICAL ANTI-DRIFT RULE: Do NOT keep the old rendering medium or photographic/painterly discrepancy from [${baseVersionLabel}] — the finished render MUST look like it was created by the EXACT same art director, studio, and rendering shader as [${castAnchorName}] so both characters can stand side by side in the same frame seamlessly.`
+    : baseVersionLabel
+      ? `Visual Style: STRICTLY PRESERVE THE EXACT ARTISTIC RENDERING STYLE, MEDIUM, SHADING, LIGHTING, BRUSHWORK, AND SURFACE TEXTURE OF ATTACHED BASE IMAGE [${baseVersionLabel}]${
+          castAnchorNotes
+            ? ` (${castAnchorNotes})`
+            : customStyleNotes
+              ? ` (${customStyleNotes})`
+              : ""
+        } — do NOT convert to a different art style, do NOT flatten painterly/3D shading into 2D outlines, and do NOT change the rendering medium.${isModelingSheet ? " Keep proportions anatomically consistent, evenly lit, and clean for 3D modeling reference." : ""}`
+      : hasCastStyleAnchor
+        ? `PRIMARY VISUAL STYLE — STRICT CAST VISUAL CONSISTENCY LOCK TO [${castAnchorName}]:\nMatch the EXACT artistic rendering pipeline of the attached CAST STYLE ANCHOR [${castAnchorName}] so this new character looks like another cast member from the EXACT SAME animated series, film, or game production:${
+            castAnchorNotes ? `\n- Cast Anchor Rendering DNA: ${castAnchorNotes}` : ""
+          }${customStyleNotes ? `\n- World Palette & Direction: ${customStyleNotes}` : ""}
+- REALISM CALIBRATION LOCK: Match the EXACT realism-vs-stylization degree of [${castAnchorName}]. If [${castAnchorName}] is stylized painterly CGI or illustrated, DO NOT render a photorealistic live-action human; if [${castAnchorName}] is photorealistic, DO NOT render a cartoon or flat painting.
+- FACIAL & PROPORTION LOCK: Match [${castAnchorName}]'s exact facial stylization (eye-to-face ratio, brow/nose/lip geometry, jawline planes, dark eye definition) and head-to-body figure scale.
+- SHADING & STUDIO LIGHTING LOCK: Match [${castAnchorName}]'s exact skin/fabric brushwork, edge crispness, key-light softness, shadow warmth/coolness, and subtle studio rim separation. Do NOT add dramatic colored floor/boot neons, harsh theatrical spotlights, or windblown hair unless explicitly requested below.
+- STRICT IDENTITY SEPARATION: Depict a 100% DIFFERENT person/character matching the new specs below — NEVER copy [${castAnchorName}]'s face likeness, hair color/style, age, gender, skin tone, build, or outfit.${isModelingSheet ? " Keep proportions anatomically consistent, evenly lit, and clean for 3D modeling reference." : ""}`
+        : hasCustomStyleRef
+          ? `PRIMARY VISUAL STYLE (STRICTLY REPLICATE ATTACHED WORLD STYLE REFERENCE${customStyleReference?.name ? ` "${customStyleReference.name}"` : ""}):\n${
+              customStyleNotes ||
+              "Faithfully reproduce the exact artistic medium, linework/brushwork, facial and eye stylization, shading technique, color palette harmony, and surface texture shown in the attached World Style Reference image."
+            }\nCRITICAL STYLE-TRANSFER RULE: Every brushstroke, line weight, eye/face proportion, skin shading style, fabric rendering, and color harmony MUST look as though painted/illustrated by the EXACT same artist and in the EXACT same medium as the World Style Reference image — do NOT drift into live-action photography or generic modern RPG concept art. Copy ONLY the artistic style (never copy the person, outfit, dramatic scene spotlights, wind effects, or background scenery from the reference).${isModelingSheet ? " Keep proportions anatomically consistent, evenly lit, and clean for 3D modeling reference." : ""}`
+          : `Visual Style: ${styleMeta.promptCue}.${isModelingSheet ? " Keep proportions anatomically consistent, evenly lit, and clean for 3D modeling reference." : ""}`;
 
   const lines: string[] = [
     isCreature
@@ -651,13 +745,27 @@ export function buildCharacterLookPrompt(params: {
     visualStyleLine,
   ];
 
-  if (baseVersionLabel && editInstruction?.trim()) {
+  if (isCastRestyle && baseVersionLabel) {
     lines.push(
-      `DIRECT ITERATIVE UPDATE FROM ATTACHED BASE IMAGE [${baseVersionLabel}]:\nKeep the same character identity, facial structure, age, hair color, body proportions, artistic rendering style, and untouched details from [${baseVersionLabel}], and apply these exact requested updates:\n- ${editInstruction.trim()}\nSPATIAL & ASYMMETRY LOCK:\n- NEVER horizontally flip/mirror [${baseVersionLabel}] or swap asymmetrical features (braids, scars, medallions, holsters, asymmetrical boots/sleeves/accessories) from one side to the other unless the edit explicitly asks to move them. Keep every untouched asymmetrical element on the EXACT same left/right side of the image canvas as in [${baseVersionLabel}].\n- LEFT/RIGHT CONVENTION: If the instruction specifies "her/his/their left" or "her/his/their right", use the character's anatomical side. If the instruction says "the left/right" or "left/right side" (without a possessive pronoun), interpret it in VIEWER SCREEN SPACE (left = left half of the image on screen; right = right half of the image on screen).\nCRITICAL QUALITY RULE: Re-render from scratch at maximum crisp high-definition clarity while preserving the exact artistic medium and texture of [${baseVersionLabel}]. Do NOT copy any softness, haze, washed-out contrast, compression blur, or corner light flares from the reference image.`,
+      `CAST-CONSISTENT RESTYLE OF [${baseVersionLabel}] INTO [${castAnchorName}]'S EXACT STYLE:\n- PRESERVE CHARACTER DESIGN FROM [${baseVersionLabel}]: Keep this character's exact identity, face structure/age, hair color & hairstyle, body build, and wardrobe/gear details from [${baseVersionLabel}].\n- REPLACE ARTISTIC RENDERING STYLE TO MATCH [${castAnchorName}]: Re-render every pixel in [${castAnchorName}]'s exact artistic medium, realism-vs-stylization calibration, facial/eye stylization, painted brushwork, edge crispness, and clean neutral studio lighting rig.\n- STUDIO CLEANUP: Keep a clean, calm straight-on studio sheet matching [${castAnchorName}]'s camera distance and neutral lighting (no harsh theatrical spotlights, no glowing cyan/neon floor light on boots, no dramatic windblown hair unless explicitly part of the character's design).${
+        editInstruction?.trim() ? `\n- ADDITIONAL REQUESTED TWEAK: ${editInstruction.trim()}` : ""
+      }`,
+    );
+  } else if (baseVersionLabel && (editInstruction?.trim() || hasMarkupGuide)) {
+    lines.push(
+      `DIRECT ITERATIVE UPDATE FROM ATTACHED BASE IMAGE [${baseVersionLabel}]:\nKeep the same character identity, facial structure, age, hair color, body proportions, artistic rendering style, and untouched details from [${baseVersionLabel}], and apply these exact requested updates:\n- ${editInstruction?.trim() || "Apply the requested edit strictly along the neon-green painted placement guide overlay."}\nSPATIAL & ASYMMETRY LOCK:\n- NEVER horizontally flip/mirror [${baseVersionLabel}] or swap asymmetrical features (braids, scars, birthmarks, medallions, holsters, asymmetrical boots/sleeves/accessories) from one side to the other unless the edit explicitly asks to move them. Keep every untouched asymmetrical element on the EXACT same left/right side of the image canvas as in [${baseVersionLabel}].${
+        hasMarkupGuide
+          ? `\nVISUAL PLACEMENT GUIDE OVERLAY (HIGHEST PRIORITY FOR POSITION & DIRECTION):\n- The attached Guide Overlay image has bright neon-green (#22FF66) painted strokes drawn directly by the user.\n- Place the requested edit/feature (e.g., birthmark, scar, tattoo, prop, or clothing change) along the EXACT pixel position, angle, slope, and canvas side marked by those green strokes — and REMOVE/CLEAN any older misplaced version of that feature if the edit is moving/fixing it.\n- CRITICAL: Do NOT render any neon-green paint, marker strokes, or guide lines in the final output image — output only the clean painted character render matching [${baseVersionLabel}]'s art style.`
+          : ""
+      }\nCRITICAL QUALITY RULE: Re-render from scratch at maximum crisp high-definition clarity while preserving the exact artistic medium and texture of [${baseVersionLabel}]. Do NOT copy any softness, haze, washed-out contrast, compression blur, or corner light flares from the reference image.`,
     );
   } else if (baseVersionLabel) {
     lines.push(
       `STRICT CHARACTER TURNAROUND CONSISTENCY FROM ATTACHED BASE IMAGE [${baseVersionLabel}]:\nRender the exact same character (identical face, hair, body build, proportions, height, artistic style, and clothing/gear) shown in [${baseVersionLabel}], rotated/posed strictly to match the Framing, Camera View, Pose, and Background specified above.\nCRITICAL QUALITY RULE: Re-render cleanly at maximum crisp high-definition clarity matching the exact artistic medium of [${baseVersionLabel}]. Do NOT copy haze, blur, or corner artifacts from the reference image.`,
+    );
+  } else if (hasCastStyleAnchor) {
+    lines.push(
+      `QUALITY & COHESION STANDARD: Render cleanly at crisp high-resolution clarity strictly matching the artistic pipeline, brushwork, facial stylization, figure proportions, and studio lighting rig of [${castAnchorName}] so the entire story cast looks unmistakably unified.`,
     );
   } else if (hasCustomStyleRef) {
     lines.push(
@@ -676,6 +784,15 @@ export function buildCharacterLookPrompt(params: {
       spec.backgroundMode === "world_scene"
         ? `Story World & Environment (wardrobe, materials, background, and atmosphere must stay grounded in this world):\n- ${worldSummary}`
         : `Story World (apply to wardrobe, materials, and gear design ONLY — keep the background strictly as requested above):\n- ${worldSummary}`,
+    );
+  }
+
+  if (!isCreature && world?.fashionReferenceNotes?.trim()) {
+    const fashionTitle = world.fashionReferenceName?.trim()
+      ? ` ["${world.fashionReferenceName.trim()}"]`
+      : "";
+    lines.push(
+      `WORLD FASHION & COSTUME DIRECTION${fashionTitle} (WARDROBE DESIGN ONLY — DO NOT ALTER ART/RENDERING MEDIUM):\n${world.fashionReferenceNotes.trim()}\nCOSTUME ADAPTATION RULE: Infuse this character's clothing, tailoring cuts, textiles, closures/hardware, footwear, and accessories with this world's unmistakable fashion ethos — adapted naturally for their gender, age, build, and role (do NOT clone a single garment verbatim, and keep the EXACT artistic rendering style / Cast Style Anchor medium specified above).`,
     );
   }
 
@@ -712,7 +829,7 @@ export function buildCharacterLookPrompt(params: {
     spec.backgroundMode === "world_scene" && spec.lightingMood
       ? `Lighting & atmosphere: ${spec.lightingMood}`
       : spec.backgroundMode !== "world_scene"
-        ? "Lighting: Clean, even neutral studio lighting for clear texture and silhouette readability"
+        ? "Lighting & studio presentation: Clean, even neutral studio lighting with subtle edge separation (NO colored floor/boot neons, NO dramatic theatrical spotlights, NO blowing wind in hair/cloth unless explicitly specified)"
         : "",
   ].filter(Boolean);
 
@@ -740,6 +857,21 @@ export function buildCharacterLookPrompt(params: {
 
   if (spec.extraPrompt.trim()) {
     lines.push(`Additional art direction: ${spec.extraPrompt.trim()}`);
+  }
+
+  const spatialGuide = buildSpatialOrientationGuide(
+    [
+      editInstruction ?? "",
+      spec.faceAndFeatures,
+      spec.hair,
+      spec.clothingStyle,
+      spec.distinctiveDetails,
+      spec.extraPrompt,
+    ],
+    spec.cameraView ?? "front",
+  );
+  if (spatialGuide) {
+    lines.push(spatialGuide);
   }
 
   return lines.join("\n\n");

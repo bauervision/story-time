@@ -1026,12 +1026,22 @@ export function generateRandomLookSpec(
         ? "Male"
         : "Neutral";
 
-  const baseWardrobe = pick(preset.curatedWardrobe);
+  const customFashionWardrobe = (world?.fashionCuratedWardrobe ?? [])
+    .map((item) => item.trim())
+    .filter(Boolean);
+  const customFashionProps = (world?.fashionCuratedProps ?? [])
+    .map((item) => item.trim())
+    .filter(Boolean);
+  const hasCustomFashion = customFashionWardrobe.length > 0;
+  const wardrobePool = hasCustomFashion ? customFashionWardrobe : preset.curatedWardrobe;
+  const propsPool = customFashionProps.length > 0 ? customFashionProps : preset.curatedProps;
+
+  const baseWardrobe = pick(wardrobePool);
   const clothingStyle =
     ageGroup === "child"
-      ? `Child-sized practical ${baseWardrobe.charAt(0).toLowerCase()}${baseWardrobe.slice(1)} with slightly oversized sleeves`
+      ? `Child-sized ${hasCustomFashion ? "tailored" : "practical"} ${baseWardrobe.charAt(0).toLowerCase()}${baseWardrobe.slice(1)}`
       : ageGroup === "elder"
-        ? `Well-worn, mended ${baseWardrobe.charAt(0).toLowerCase()}${baseWardrobe.slice(1)}`
+        ? `${hasCustomFashion ? "Distinguished, seasoned" : "Well-worn, mended"} ${baseWardrobe.charAt(0).toLowerCase()}${baseWardrobe.slice(1)}`
         : baseWardrobe;
 
   return {
@@ -1042,7 +1052,7 @@ export function generateRandomLookSpec(
     faceAndFeatures: pick(FACES_BY_AGE_AND_GENDER[ageGroup][gKey]),
     hair: pick(HAIR_BY_AGE_AND_GENDER[ageGroup][gKey]),
     clothingStyle,
-    distinctiveDetails: pick(preset.curatedProps),
+    distinctiveDetails: pick(propsPool),
     lightingMood,
     extraPrompt: "",
     worldConflictOverride: "",

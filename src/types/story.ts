@@ -142,6 +142,18 @@ export interface StoryWorld {
   styleReferenceName?: string;
   styleReferenceNotes?: string;
   styleReferenceDataUrl?: string | null;
+  /** Pinned rendered cast member used to lock visual rendering style across the entire cast */
+  castStyleAnchorCharacterId?: string | null;
+  castStyleAnchorVersionId?: string | null;
+  castStyleAnchorName?: string;
+  castStyleAnchorNotes?: string;
+  castStyleAnchorDataUrl?: string | null;
+  /** World-wide Fashion & Costume Direction (separate from Art/Rendering Medium) */
+  fashionReferenceName?: string;
+  fashionReferenceNotes?: string;
+  fashionReferenceDataUrl?: string | null;
+  fashionCuratedWardrobe?: string[];
+  fashionCuratedProps?: string[];
   name: string;
   planetOrRealm: string;
   timePeriod: string;
