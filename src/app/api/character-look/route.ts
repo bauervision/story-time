@@ -152,6 +152,7 @@ const lookRequestSchema = z.object({
       name: z.string().max(120).optional().default(""),
       notes: z.string().max(2000).optional().default(""),
       imageDataUrl: z.string().max(2_500_000).nullable().optional(),
+      blendMode: z.enum(["override", "blend"]).optional().default("override"),
     })
     .nullable()
     .optional(),
@@ -339,6 +340,7 @@ export async function POST(request: Request) {
         ? {
             name: worldStyleReference.name,
             notes: worldStyleReference.notes,
+            blendMode: worldStyleReference.blendMode,
           }
         : null,
     castStyleAnchor:
@@ -393,8 +395,11 @@ export async function POST(request: Request) {
     const parsedStyleRef = parseDataUrl(worldStyleReference.imageDataUrl);
     if (parsedStyleRef) {
       attachedWorldStyleRef = true;
+      const isBlend = worldStyleReference.blendMode === "blend";
       parts.push({
-        text: `WORLD VISUAL STYLE REFERENCE IMAGE${worldStyleReference.name ? ` ["${worldStyleReference.name}"]` : ""} — THIS IMAGE DEFINES THE REQUIRED ARTISTIC STYLE: Replicate this exact artistic medium, brushwork, line weight, facial/eye stylization, shading, color palette harmony, and surface texture when drawing the new character below.${worldStyleReference.notes?.trim() ? ` Key style DNA to match closely: ${worldStyleReference.notes.trim()}` : ""} DO NOT copy the specific people, outfits, poses, dramatic scene spotlights, wind effects, or background scenery from this image — transfer ONLY the unmistakable artistic style onto the new character.`,
+        text: isBlend
+          ? `WORLD VISUAL STYLE REFERENCE IMAGE${worldStyleReference.name ? ` ["${worldStyleReference.name}"]` : ""} — BLEND WITH SELECTED PRESET STYLE: Fuse this artwork's brushwork, line weight, facial/eye stylization, shading texture, and color mood harmoniously with the base Visual Style preset specified in the prompt below.${worldStyleReference.notes?.trim() ? ` Key style DNA to blend in: ${worldStyleReference.notes.trim()}` : ""} DO NOT copy the specific people, outfits, poses, white/cream borders, comic panel boxes, decorative frames, dramatic scene spotlights, wind effects, or background scenery from this image — render strictly FULL-BLEED edge-to-edge.`
+          : `WORLD VISUAL STYLE REFERENCE IMAGE${worldStyleReference.name ? ` ["${worldStyleReference.name}"]` : ""} — THIS IMAGE DEFINES THE REQUIRED ARTISTIC STYLE: Replicate this exact artistic medium, brushwork, line weight, facial/eye stylization, shading, color palette harmony, and surface texture when drawing the new character below.${worldStyleReference.notes?.trim() ? ` Key style DNA to match closely: ${worldStyleReference.notes.trim()}` : ""} DO NOT copy the specific people, outfits, poses, white/cream borders, comic panel boxes, decorative frames, dramatic scene spotlights, wind effects, or background scenery from this image — transfer ONLY the unmistakable artistic style onto a FULL-BLEED edge-to-edge character render.`,
       });
       parts.push({
         inlineData: {

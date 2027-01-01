@@ -526,7 +526,9 @@ export function CharacterCodexView({
           }
           worldStyleRefName={
             story.world?.styleReferenceDataUrl
-              ? story.world.styleReferenceName || "Custom Style"
+              ? story.world.styleReferenceBlend === "blend"
+                ? `Blend + ${story.world.styleReferenceName || "Custom"}`
+                : story.world.styleReferenceName || "Custom Style"
               : undefined
           }
           castStyleAnchorVersionId={story.world?.castStyleAnchorVersionId ?? null}

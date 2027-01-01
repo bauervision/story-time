@@ -192,6 +192,7 @@ export function CharacterLookStudio({
     world.castStyleAnchorDataUrl && world.castStyleAnchorCharacterId !== character.id,
   );
   const castAnchorActiveForFresh = hasCastAnchorForOther && useCastStyleAnchor;
+  const isBlendedWorldStyleRef = world.styleReferenceBlend === "blend";
   const castAnchorShortName = useMemo(() => {
     const raw = (world.castStyleAnchorName || "Cast Anchor").trim();
     return raw.replace(/\s*\(v\d+\.\d+\)\s*$/i, "").trim() || "Cast Anchor";
@@ -336,6 +337,7 @@ export function CharacterLookStudio({
             ? {
                 name: world.styleReferenceName,
                 notes: world.styleReferenceNotes,
+                blendMode: world.styleReferenceBlend ?? "override",
               }
             : null,
         castStyleAnchor:
@@ -612,6 +614,7 @@ export function CharacterLookStudio({
               notes: world.styleReferenceNotes ?? "",
               imageDataUrl:
                 baseReference || attachCastAnchorImage ? null : world.styleReferenceDataUrl,
+              blendMode: world.styleReferenceBlend ?? "override",
             }
           : null;
 
@@ -1063,7 +1066,9 @@ export function CharacterLookStudio({
                       alt={world.styleReferenceName || "Style ref"}
                       className="h-3.5 w-3.5 rounded-sm object-cover"
                     />
-                    Ref: {world.styleReferenceName || "Custom"}
+                    {isBlendedWorldStyleRef
+                      ? `Blend: ${LOOK_ART_STYLE_META[spec.artStyle].shortLabel} + ${world.styleReferenceName || "Custom"}`
+                      : `Ref: ${world.styleReferenceName || "Custom"}`}
                   </button>
                 )}
                 {world.fashionReferenceNotes?.trim() && (
@@ -1463,22 +1468,24 @@ export function CharacterLookStudio({
                     </label>
                     {world.styleReferenceDataUrl && useWorldStyleRef && (
                       <span className="text-[10px] font-medium text-indigo-300">
-                        Active: World Ref &ldquo;{world.styleReferenceName || "Custom"}&rdquo;
-                        (click any preset below to override)
+                        {isBlendedWorldStyleRef
+                          ? `Blending ${LOOK_ART_STYLE_META[spec.artStyle].shortLabel} + "${world.styleReferenceName || "Custom"}" (click any preset to adjust blend)`
+                          : `Active: World Ref "${world.styleReferenceName || "Custom"}" (overrides presets — click any preset below to switch)`}
                       </span>
                     )}
                   </div>
                   <div
                     className={`flex flex-wrap gap-1.5 transition-opacity ${
-                      world.styleReferenceDataUrl && useWorldStyleRef
-                        ? "opacity-55 hover:opacity-100"
+                      world.styleReferenceDataUrl && useWorldStyleRef && !isBlendedWorldStyleRef
+                        ? "opacity-50 hover:opacity-100"
                         : ""
                     }`}
                   >
                     {(Object.keys(LOOK_ART_STYLE_META) as LookArtStyle[]).map((styleKey) => {
                       const meta = LOOK_ART_STYLE_META[styleKey];
                       const active =
-                        !(world.styleReferenceDataUrl && useWorldStyleRef) &&
+                        (!(world.styleReferenceDataUrl && useWorldStyleRef) ||
+                          isBlendedWorldStyleRef) &&
                         spec.artStyle === styleKey;
                       return (
                         <button
@@ -1486,7 +1493,11 @@ export function CharacterLookStudio({
                           type="button"
                           title={meta.tagline}
                           onClick={() => {
-                            if (world.styleReferenceDataUrl && useWorldStyleRef) {
+                            if (
+                              world.styleReferenceDataUrl &&
+                              useWorldStyleRef &&
+                              !isBlendedWorldStyleRef
+                            ) {
                               setUseWorldStyleRef(false);
                             }
                             updateSpec({ artStyle: styleKey });

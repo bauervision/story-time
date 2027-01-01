@@ -614,7 +614,9 @@ export function WorldDesignerView({
               {world.styleReferenceDataUrl && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-indigo-400/45 bg-indigo-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-indigo-200">
                   <ImagePlus className="h-3 w-3 text-indigo-300" />
-                  Ref: {world.styleReferenceName || "Custom Style"}
+                  {world.styleReferenceBlend === "blend"
+                    ? `Blend: ${activeStyleMeta.shortLabel} + ${world.styleReferenceName || "Custom"}`
+                    : `Ref: ${world.styleReferenceName || "Custom Style"}`}
                 </span>
               )}
               {world.castStyleAnchorDataUrl && (
@@ -810,35 +812,83 @@ export function WorldDesignerView({
           ) : stepOneTab === "style" ? (
             <div className="space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
-                <span>
-                  {world.styleReferenceDataUrl ? (
-                    <>
-                      <strong className="text-indigo-200">
-                        Custom Style Reference (&ldquo;{world.styleReferenceName || "Custom"}
-                        &rdquo;)
-                      </strong>{" "}
-                      is active and overrides the preset styles below for all fresh renders.
-                    </>
-                  ) : (
-                    <>
-                      Choose a preset style for{" "}
-                      <strong className="text-slate-100">{preset.label}</strong>, or upload your own
-                      reference artwork below.
-                    </>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span>
+                    {world.styleReferenceDataUrl ? (
+                      world.styleReferenceBlend === "blend" ? (
+                        <>
+                          <strong className="text-sky-200">Blending {activeStyleMeta.label}</strong>{" "}
+                          +{" "}
+                          <strong className="text-indigo-200">
+                            &ldquo;{world.styleReferenceName || "Custom"}&rdquo;
+                          </strong>{" "}
+                          — click any preset below to change the base blend.
+                        </>
+                      ) : (
+                        <>
+                          <strong className="text-indigo-200">
+                            Custom Style Reference (&ldquo;{world.styleReferenceName || "Custom"}
+                            &rdquo;)
+                          </strong>{" "}
+                          overrides presets below (presets are ignored unless you switch to Blend).
+                        </>
+                      )
+                    ) : (
+                      <>
+                        Choose a preset style for{" "}
+                        <strong className="text-slate-100">{preset.label}</strong>, or upload your
+                        own reference artwork below.
+                      </>
+                    )}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {world.styleReferenceDataUrl && (
+                    <div
+                      role="group"
+                      aria-label="Custom style reference blend mode"
+                      className="inline-flex items-center rounded-lg border border-[#242F47] bg-[#0B0F18] p-0.5 text-[10px] font-semibold"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => onUpdateWorld({ styleReferenceBlend: "override" })}
+                        className={`rounded-md px-2 py-0.5 transition-colors ${
+                          (world.styleReferenceBlend ?? "override") === "override"
+                            ? "bg-indigo-500/30 text-indigo-100"
+                            : "text-slate-400 hover:text-slate-200"
+                        }`}
+                      >
+                        Override Preset
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => onUpdateWorld({ styleReferenceBlend: "blend" })}
+                        className={`rounded-md px-2 py-0.5 transition-colors ${
+                          world.styleReferenceBlend === "blend"
+                            ? "bg-sky-500/30 text-sky-100"
+                            : "text-slate-400 hover:text-slate-200"
+                        }`}
+                      >
+                        Blend with {activeStyleMeta.shortLabel}
+                      </button>
+                    </div>
                   )}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setStepOneTab("archetype")}
-                  className="text-[11px] font-medium text-emerald-300 hover:text-emerald-200 transition-colors"
-                >
-                  &lt;- Change Setting Archetype
-                </button>
+                  <button
+                    type="button"
+                    onClick={() => setStepOneTab("archetype")}
+                    className="text-[11px] font-medium text-emerald-300 hover:text-emerald-200 transition-colors"
+                  >
+                    &lt;- Change Setting Archetype
+                  </button>
+                </div>
               </div>
 
               <div
                 className={`grid grid-cols-2 sm:grid-cols-4 gap-2 transition-opacity ${
-                  world.styleReferenceDataUrl ? "opacity-60 hover:opacity-100" : ""
+                  world.styleReferenceDataUrl && world.styleReferenceBlend !== "blend"
+                    ? "opacity-45 hover:opacity-85"
+                    : ""
                 }`}
               >
                 {(Object.keys(LOOK_ART_STYLE_META) as LookArtStyle[]).map((styleId) => {
@@ -1059,7 +1109,9 @@ export function WorldDesignerView({
                           ) : (
                             <span className="inline-flex items-center gap-1 text-emerald-300/90">
                               <Check className="h-3.5 w-3.5" />
-                              Active style DNA — overrides presets on fresh renders
+                              {world.styleReferenceBlend === "blend"
+                                ? `Active style DNA — blending with ${activeStyleMeta.shortLabel} on fresh renders`
+                                : "Active style DNA — overrides presets on fresh renders"}
                             </span>
                           )}
                         </span>

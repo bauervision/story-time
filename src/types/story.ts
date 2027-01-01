@@ -142,6 +142,8 @@ export interface StoryWorld {
   styleReferenceName?: string;
   styleReferenceNotes?: string;
   styleReferenceDataUrl?: string | null;
+  /** Whether Custom Style Reference overrides the Visual Style preset or blends with it */
+  styleReferenceBlend?: "override" | "blend";
   /** Pinned rendered cast member used to lock visual rendering style across the entire cast */
   castStyleAnchorCharacterId?: string | null;
   castStyleAnchorVersionId?: string | null;

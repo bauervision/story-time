@@ -377,15 +377,15 @@ export const LOOK_ART_STYLE_META: Record<
     tagline: "Bold inked contours, dynamic cross-hatching, punchy graphic color",
     accent: "#FB7185",
     promptCue:
-      "prestige graphic novel and comic book character art, bold hand-inked outlines, crisp cross-hatched shadows, rich cohesive flat and cel color palette",
+      "prestige graphic novel character art style, bold hand-inked outlines, crisp cross-hatched shadows, rich cohesive flat and cel color palette (full-bleed edge-to-edge render with zero comic panel borders or white margins)",
   },
   illustrated_novel: {
     label: "Illustrated Novel",
     shortLabel: "Illustrated",
-    tagline: "Classic literary book illustration with refined ink and gouache washes",
+    tagline: "Classic literary illustration with refined ink and gouache washes",
     accent: "#34D399",
     promptCue:
-      "classic literary book illustration, refined ink linework with layered gouache washes, timeless painterly editorial finish",
+      "classic literary character illustration style, refined ink linework with layered gouache washes, timeless painterly editorial finish (full-bleed edge-to-edge artwork with zero paper margins, zero parchment edges, and zero decorative borders)",
   },
   editorial_illustration: {
     label: "Stylized Editorial",
@@ -500,18 +500,19 @@ export const LOOK_BACKGROUND_META: Record<
     label: "No Background (Dark Studio)",
     shortLabel: "No BG",
     promptCue:
-      "Isolated character on a completely flat, solid, uniform deep midnight navy-slate background (#0E131F) from edge to edge and corner to corner, with ZERO scenery, ZERO environment, ZERO floor props, ZERO corner lens flare, ZERO light leaks, ZERO spotlight vignette, and ZERO drop shadows on the backdrop",
+      "FULL-BLEED EDGE-TO-EDGE solid, uniform deep midnight navy-slate background (#0E131F) extending all the way to all four outer pixel edges of the image — STRICTLY ZERO borders, ZERO white/cream/parchment margins, ZERO matte picture frames, ZERO postcard edges, ZERO scenery, ZERO floor props, ZERO corner lens flare, and ZERO vignette",
   },
   studio_neutral: {
     label: "Studio Neutral",
     shortLabel: "Studio Grey",
     promptCue:
-      "Clean, uniform solid dark slate-grey (#262C3A) seamless concept-art studio backdrop with soft neutral lighting and no background clutter, scenery, or props",
+      "FULL-BLEED EDGE-TO-EDGE uniform solid dark slate-grey (#262C3A) seamless studio backdrop extending all the way to all four outer edges with soft neutral lighting and STRICTLY ZERO borders, frames, margins, scenery, or props",
   },
   world_scene: {
     label: "World Scene",
     shortLabel: "World BG",
-    promptCue: "Atmospheric environment background grounded naturally in the story world",
+    promptCue:
+      "Full-bleed edge-to-edge atmospheric environment background grounded naturally in the story world (zero decorative borders, frames, or paper margins)",
   },
 };
 
@@ -646,7 +647,11 @@ export function buildCharacterLookPrompt(params: {
   remixRefs: LookRemixReference[];
   editInstruction?: string;
   baseVersionLabel?: string;
-  customStyleReference?: { name?: string; notes?: string } | null;
+  customStyleReference?: {
+    name?: string;
+    notes?: string;
+    blendMode?: "override" | "blend";
+  } | null;
   castStyleAnchor?: { name?: string; notes?: string; isRestyle?: boolean } | null;
   hasMarkupGuide?: boolean;
 }): string {
@@ -703,6 +708,7 @@ export function buildCharacterLookPrompt(params: {
 
   const hasCustomStyleRef = Boolean(customStyleReference);
   const customStyleNotes = customStyleReference?.notes?.trim() || "";
+  const isBlendedCustomStyle = hasCustomStyleRef && customStyleReference?.blendMode === "blend";
   const hasCastStyleAnchor = Boolean(castStyleAnchor);
   const castAnchorName = castStyleAnchor?.name?.trim() || "Cast Style Anchor";
   const castAnchorNotes = castStyleAnchor?.notes?.trim() || "";
@@ -728,17 +734,22 @@ export function buildCharacterLookPrompt(params: {
 - FACIAL & PROPORTION LOCK: Match [${castAnchorName}]'s exact facial stylization (eye-to-face ratio, brow/nose/lip geometry, jawline planes, dark eye definition) and head-to-body figure scale.
 - SHADING & STUDIO LIGHTING LOCK: Match [${castAnchorName}]'s exact skin/fabric brushwork, edge crispness, key-light softness, shadow warmth/coolness, and subtle studio rim separation. Do NOT add dramatic colored floor/boot neons, harsh theatrical spotlights, or windblown hair unless explicitly requested below.
 - STRICT IDENTITY SEPARATION: Depict a 100% DIFFERENT person/character matching the new specs below — NEVER copy [${castAnchorName}]'s face likeness, hair color/style, age, gender, skin tone, build, or outfit.${isModelingSheet ? " Keep proportions anatomically consistent, evenly lit, and clean for 3D modeling reference." : ""}`
-        : hasCustomStyleRef
-          ? `PRIMARY VISUAL STYLE (STRICTLY REPLICATE ATTACHED WORLD STYLE REFERENCE${customStyleReference?.name ? ` "${customStyleReference.name}"` : ""}):\n${
+        : isBlendedCustomStyle
+          ? `PRIMARY VISUAL STYLE — BLENDED STYLE (${styleMeta.label} + CUSTOM REFERENCE${customStyleReference?.name ? ` "${customStyleReference.name}"` : ""}):\nHarmoniously fuse BOTH artistic directions into one cohesive rendering medium:\n1. BASE PRESET STYLE (${styleMeta.label}): ${styleMeta.promptCue}\n2. CUSTOM STYLE REFERENCE INFLUENCE${customStyleReference?.name ? ` ("${customStyleReference.name}")` : ""}: ${
               customStyleNotes ||
-              "Faithfully reproduce the exact artistic medium, linework/brushwork, facial and eye stylization, shading technique, color palette harmony, and surface texture shown in the attached World Style Reference image."
-            }\nCRITICAL STYLE-TRANSFER RULE: Every brushstroke, line weight, eye/face proportion, skin shading style, fabric rendering, and color harmony MUST look as though painted/illustrated by the EXACT same artist and in the EXACT same medium as the World Style Reference image — do NOT drift into live-action photography or generic modern RPG concept art. Copy ONLY the artistic style (never copy the person, outfit, dramatic scene spotlights, wind effects, or background scenery from the reference).${isModelingSheet ? " Keep proportions anatomically consistent, evenly lit, and clean for 3D modeling reference." : ""}`
-          : `Visual Style: ${styleMeta.promptCue}.${isModelingSheet ? " Keep proportions anatomically consistent, evenly lit, and clean for 3D modeling reference." : ""}`;
+              "Blend the linework, brushwork, facial/eye stylization, shading finish, and color mood from the attached World Style Reference image."
+            }\nBLENDING & FULL-BLEED RULE: Synthesize both styles seamlessly into one unified art direction (never copy the specific people, outfits, comic panel boxes, paper borders, frames, or background scenery from the reference).${isModelingSheet ? " Keep proportions anatomically consistent, evenly lit, and clean for 3D modeling reference." : ""}`
+          : hasCustomStyleRef
+            ? `PRIMARY VISUAL STYLE (STRICTLY REPLICATE ATTACHED WORLD STYLE REFERENCE${customStyleReference?.name ? ` "${customStyleReference.name}"` : ""}):\n${
+                customStyleNotes ||
+                "Faithfully reproduce the exact artistic medium, linework/brushwork, facial and eye stylization, shading technique, color palette harmony, and surface texture shown in the attached World Style Reference image."
+              }\nCRITICAL STYLE-TRANSFER RULE: Every brushstroke, line weight, eye/face proportion, skin shading style, fabric rendering, and color harmony MUST look as though painted/illustrated by the EXACT same artist and in the EXACT same medium as the World Style Reference image — do NOT drift into live-action photography or generic modern RPG concept art. Copy ONLY the artistic style (never copy the person, outfit, comic panel borders, white/cream margins, dramatic scene spotlights, wind effects, or background scenery from the reference).${isModelingSheet ? " Keep proportions anatomically consistent, evenly lit, and clean for 3D modeling reference." : ""}`
+            : `Visual Style: ${styleMeta.promptCue}.${isModelingSheet ? " Keep proportions anatomically consistent, evenly lit, and clean for 3D modeling reference." : ""}`;
 
   const lines: string[] = [
     isCreature
-      ? `Create a single-creature concept art sheet image for fiction writing & creature design (STRICTLY ONE single non-human creature/entity, no human handlers, no text labels, no watermarks, no split panels, no grid lines, no frames).`
-      : `Create a single-character concept art sheet image for fiction writing & character design (STRICTLY ONE single figure, no text labels, no watermarks, no split panels, no grid lines, no frames).`,
+      ? `Create a FULL-BLEED edge-to-edge single-creature design render for fiction writing & creature design (STRICTLY ONE single non-human creature/entity, ZERO outer borders, ZERO white/cream paper margins, ZERO picture/postcard frames, ZERO comic panel boxes, no human handlers, no text labels, no watermarks, no split panels, no grid lines).`
+      : `Create a FULL-BLEED edge-to-edge single-character design render for fiction writing & character design (STRICTLY ONE single figure, ZERO outer borders, ZERO white/cream/parchment paper margins, ZERO picture/postcard/book-page frames, ZERO comic panel boxes, no text labels, no watermarks, no split panels, no grid lines).`,
     `Framing & Camera: ${framingPrompt}. ${viewMeta.promptCue}.`,
     `Pose: ${posePrompt}.`,
     `Background: ${bgMeta.promptCue}.`,

@@ -654,6 +654,7 @@ export function createEmptyWorld(): StoryWorld {
     styleReferenceName: "",
     styleReferenceNotes: "",
     styleReferenceDataUrl: null,
+    styleReferenceBlend: "override",
     castStyleAnchorCharacterId: null,
     castStyleAnchorVersionId: null,
     castStyleAnchorName: "",
