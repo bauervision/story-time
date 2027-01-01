@@ -31,7 +31,14 @@ export type LookArtStyle =
 
 export type LookFraming = "full_body" | "three_quarter" | "bust_portrait";
 
-export type LookCameraView = "front" | "three_quarter_turn" | "side_left" | "side_right" | "back";
+export type LookCameraView =
+  | "three_quarter_turn"
+  | "three_quarter_right"
+  | "three_quarter_left"
+  | "front"
+  | "side_left"
+  | "side_right"
+  | "back";
 
 export type LookPose = "natural" | "t_pose" | "a_pose" | "action";
 

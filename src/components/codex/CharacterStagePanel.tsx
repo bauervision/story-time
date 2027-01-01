@@ -30,6 +30,7 @@ import {
   createEmptyLookSpec,
   ENNEAGRAM_NUMBERS,
   ENNEAGRAM_TYPES,
+  formatCameraViewShortLabel,
   LOOK_ART_STYLE_META,
   LOOK_BACKGROUND_META,
   LOOK_CAMERA_VIEW_META,
@@ -97,7 +98,7 @@ function normalizeSpec(raw?: Partial<CharacterLookSpec> | null): CharacterLookSp
     ...base,
     ...(raw ?? {}),
     framing: raw?.framing ?? "full_body",
-    cameraView: raw?.cameraView ?? "front",
+    cameraView: raw?.cameraView ?? "three_quarter_turn",
     pose: raw?.pose ?? "natural",
     backgroundMode: raw?.backgroundMode ?? "no_background",
   };
@@ -381,7 +382,7 @@ export function CharacterStagePanel({
               {LOOK_FRAMING_META[activeSnap.framing].shortLabel}
             </span>
             <span className="rounded bg-[#141B2B] border border-[#242F47] px-1.5 py-0.5 text-[10px] font-medium text-sky-300">
-              {LOOK_CAMERA_VIEW_META[activeSnap.cameraView].shortLabel}
+              {formatCameraViewShortLabel(activeSnap.cameraView, character.role)}
             </span>
             {activeSnap.pose !== "natural" && (
               <span className="rounded bg-emerald-500/20 border border-emerald-500/35 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-300">
@@ -532,7 +533,7 @@ export function CharacterStagePanel({
                   {LOOK_FRAMING_META[draftSpec.framing].shortLabel}
                 </span>
                 <span className="rounded-md border border-[#242F47] bg-[#121827] px-1.5 py-0.5 text-[10px] text-slate-300">
-                  {LOOK_CAMERA_VIEW_META[draftSpec.cameraView].shortLabel}
+                  {formatCameraViewShortLabel(draftSpec.cameraView, character.role)}
                 </span>
                 <span className="rounded-md border border-[#242F47] bg-[#121827] px-1.5 py-0.5 text-[10px] text-slate-300">
                   {LOOK_POSE_META[draftSpec.pose].shortLabel}

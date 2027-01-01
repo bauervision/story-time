@@ -59,8 +59,16 @@ const lookSpecSchema = z
     artStyle: lookArtStyleSchema.default("cinematic_portrait"),
     framing: z.enum(["full_body", "three_quarter", "bust_portrait"]).default("full_body"),
     cameraView: z
-      .enum(["front", "three_quarter_turn", "side_left", "side_right", "back"])
-      .default("front"),
+      .enum([
+        "three_quarter_turn",
+        "three_quarter_right",
+        "three_quarter_left",
+        "front",
+        "side_left",
+        "side_right",
+        "back",
+      ])
+      .default("three_quarter_turn"),
     pose: z.enum(["natural", "t_pose", "a_pose", "action"]).default("natural"),
     backgroundMode: z
       .enum(["world_scene", "studio_neutral", "no_background"])

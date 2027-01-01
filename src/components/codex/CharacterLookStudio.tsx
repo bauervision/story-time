@@ -37,6 +37,7 @@ import {
   buildCharacterLookPrompt,
   computeNextLookVersion,
   createEmptyLookSpec,
+  formatCameraViewShortLabel,
   LOOK_ART_STYLE_META,
   LOOK_BACKGROUND_META,
   LOOK_CAMERA_VIEW_META,
@@ -117,7 +118,7 @@ function normalizeSpec(raw?: Partial<CharacterLookSpec> | null): CharacterLookSp
     ...base,
     ...(raw ?? {}),
     framing: raw?.framing ?? "full_body",
-    cameraView: raw?.cameraView ?? "front",
+    cameraView: raw?.cameraView ?? "three_quarter_turn",
     pose: raw?.pose ?? "natural",
     backgroundMode: raw?.backgroundMode ?? "no_background",
   };
@@ -468,7 +469,7 @@ export function CharacterLookStudio({
       setFullImages((prev) => ({ ...prev, [versionId]: fullDataUrl }));
     }
 
-    const viewShort = LOOK_CAMERA_VIEW_META[params.specUsed.cameraView].shortLabel;
+    const viewShort = formatCameraViewShortLabel(params.specUsed.cameraView, character.role);
     const poseShort =
       params.specUsed.pose !== "natural"
         ? ` · ${LOOK_POSE_META[params.specUsed.pose].shortLabel}`
@@ -591,6 +592,10 @@ export function CharacterLookStudio({
             }
           : null;
 
+      const effectiveViewShort = formatCameraViewShortLabel(
+        effectiveSpec.cameraView,
+        character.role,
+      );
       const operationLabel = options?.customLabel
         ? options.customLabel
         : isRestyle
@@ -600,10 +605,10 @@ export function CharacterLookStudio({
             : remixRefs.length > 0
               ? `Remix (${remixRefs.length} refs)`
               : attachBase
-                ? `Refine (${LOOK_CAMERA_VIEW_META[effectiveSpec.cameraView].shortLabel})`
+                ? `Refine (${effectiveViewShort})`
                 : attachCastAnchorImage
-                  ? `Fresh (${LOOK_CAMERA_VIEW_META[effectiveSpec.cameraView].shortLabel} · Cast Anchor)`
-                  : `Clean Fresh (${LOOK_CAMERA_VIEW_META[effectiveSpec.cameraView].shortLabel})`;
+                  ? `Fresh (${effectiveViewShort} · Cast Anchor)`
+                  : `Clean Fresh (${effectiveViewShort})`;
 
       // When Cast Style Anchor image is locking the cast pipeline, send World Style Ref notes text ONLY
       // (zero extra image tokens and no scene-vs-studio style conflict). Otherwise send World Style Ref
@@ -828,12 +833,13 @@ export function CharacterLookStudio({
 
   const activeSpecSnap = activeVersion ? normalizeSpec(activeVersion.specSnapshot) : null;
   const hasRenderedImage = Boolean(activeImageSrc);
+  const activeViewLabel = formatCameraViewShortLabel(spec.cameraView, character.role);
   const primaryRenderLabel =
     remixRefs.length > 0
       ? `Render Remix ${nextVersion.version}`
       : renderMode === "fresh"
-        ? `Clean Fresh ${LOOK_CAMERA_VIEW_META[spec.cameraView].shortLabel} ${nextVersion.version}`
-        : `Refine ${baseVersion?.version ?? ""} (${LOOK_CAMERA_VIEW_META[spec.cameraView].shortLabel}) -> ${nextVersion.version}`;
+        ? `Clean Fresh ${activeViewLabel} ${nextVersion.version}`
+        : `Refine ${baseVersion?.version ?? ""} (${activeViewLabel}) -> ${nextVersion.version}`;
 
   // Expose live render trigger & status to the left Character Stage for the initial v1.0 kick-off
   const latestRunRenderRef = useRef<() => void>(() => {});
@@ -1322,7 +1328,7 @@ export function CharacterLookStudio({
                               editInstruction: directEditText.trim(),
                               specOverride: {
                                 framing: "full_body",
-                                cameraView: "front",
+                                cameraView: spec.cameraView,
                                 backgroundMode: "no_background",
                               },
                               customLabel: `Style: ${castAnchorShortName}`,

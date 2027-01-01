@@ -88,6 +88,7 @@ export function WorldDesignerView({
   const [styleUploadError, setStyleUploadError] = useState<string | null>(null);
   const [uploadingStyleRef, setUploadingStyleRef] = useState(false);
   const [analyzingStyleRef, setAnalyzingStyleRef] = useState(false);
+  const [recalibratingCastAnchor, setRecalibratingCastAnchor] = useState(false);
   const [styleTraits, setStyleTraits] = useState<string[]>([]);
   const [draftStyleName, setDraftStyleName] = useState(world.styleReferenceName ?? "");
   const [draftStyleNotes, setDraftStyleNotes] = useState(world.styleReferenceNotes ?? "");
@@ -526,6 +527,36 @@ export function WorldDesignerView({
     onUpdateWorld({
       fashionCuratedProps: (world.fashionCuratedProps ?? []).filter((p) => p !== target),
     });
+  }
+
+  async function handleRecalibrateCastAnchor() {
+    if (!world.castStyleAnchorDataUrl || recalibratingCastAnchor) return;
+    setRecalibratingCastAnchor(true);
+    try {
+      const response = await fetch("/api/world-style-analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          imageDataUrl: world.castStyleAnchorDataUrl,
+          storyTitle: story.title,
+          mode: "cast_anchor",
+        }),
+      });
+      const data = (await response.json().catch(() => ({}))) as {
+        analysis?: { styleDescription?: string };
+        usageEvent?: ApiUsageEvent;
+      };
+      if (data.usageEvent) {
+        recordClientUsageEvent(data.usageEvent);
+      }
+      if (response.ok && data.analysis?.styleDescription?.trim()) {
+        onUpdateWorld({
+          castStyleAnchorNotes: data.analysis.styleDescription.trim(),
+        });
+      }
+    } finally {
+      setRecalibratingCastAnchor(false);
+    }
   }
 
   function handleApplyPresetDefaults() {
@@ -1148,22 +1179,43 @@ export function WorldDesignerView({
                           <Pin className="h-3.5 w-3.5 text-amber-300" />
                           Active Cast Style Anchor: {world.castStyleAnchorName || "Pinned Render"}
                         </span>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onUpdateWorld({
-                              castStyleAnchorCharacterId: null,
-                              castStyleAnchorVersionId: null,
-                              castStyleAnchorName: "",
-                              castStyleAnchorNotes: "",
-                              castStyleAnchorDataUrl: null,
-                            })
-                          }
-                          className="inline-flex items-center gap-1 rounded-md border border-amber-400/35 bg-black/25 px-2 py-0.5 text-[10px] font-semibold text-amber-200 hover:bg-black/45 transition-colors"
-                        >
-                          <X className="h-3 w-3" />
-                          Unpin
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            disabled={recalibratingCastAnchor}
+                            onClick={() => void handleRecalibrateCastAnchor()}
+                            title="Re-analyze this anchor's exact 3D/material shader & studio lighting DNA for cross-age cast consistency"
+                            className="inline-flex items-center gap-1 rounded-md border border-amber-400/45 bg-amber-500/20 px-2 py-0.5 text-[10px] font-semibold text-amber-100 hover:bg-amber-500/30 disabled:opacity-50 transition-colors"
+                          >
+                            {recalibratingCastAnchor ? (
+                              <>
+                                <Loader2 className="h-3 w-3 animate-spin" />
+                                Calibrating...
+                              </>
+                            ) : (
+                              <>
+                                <Wand2 className="h-3 w-3" />
+                                Re-Calibrate DNA
+                              </>
+                            )}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateWorld({
+                                castStyleAnchorCharacterId: null,
+                                castStyleAnchorVersionId: null,
+                                castStyleAnchorName: "",
+                                castStyleAnchorNotes: "",
+                                castStyleAnchorDataUrl: null,
+                              })
+                            }
+                            className="inline-flex items-center gap-1 rounded-md border border-amber-400/35 bg-black/25 px-2 py-0.5 text-[10px] font-semibold text-amber-200 hover:bg-black/45 transition-colors"
+                          >
+                            <X className="h-3 w-3" />
+                            Unpin
+                          </button>
+                        </div>
                       </div>
                       <p className="text-[11px] text-amber-100/80">
                         New characters lock onto this render&apos;s exact rendering medium, facial

@@ -352,15 +352,18 @@ export function CharacterCodexView({
           }),
         });
         const data = (await res.json().catch(() => ({}))) as {
+          analysis?: { styleDescription?: string };
           styleDescription?: string;
           usageEvent?: ApiUsageEvent;
         };
         if (data.usageEvent) {
           recordClientUsageEvent(data.usageEvent);
         }
-        if (res.ok && data.styleDescription?.trim()) {
+        const extractedNotes =
+          data.analysis?.styleDescription?.trim() || data.styleDescription?.trim() || "";
+        if (res.ok && extractedNotes) {
           onUpdateWorld({
-            castStyleAnchorNotes: data.styleDescription.trim(),
+            castStyleAnchorNotes: extractedNotes,
           });
         }
       } catch {

@@ -2,6 +2,7 @@ import type {
   CharacterEnneagram,
   CharacterLookSpec,
   CharacterProfile,
+  CharacterRole,
   EnneagramInstinct,
   EnneagramNumber,
   LookArtStyle,
@@ -428,20 +429,59 @@ export const LOOK_FRAMING_META: Record<
   },
 };
 
+export function isAntagonistAlignedRole(role?: CharacterRole | null): boolean {
+  return role === "antagonist" || role === "foil";
+}
+
+export function getHeroCameraBias(
+  cameraView: LookCameraView,
+  role?: CharacterRole | null,
+): "right" | "left" | null {
+  if (cameraView === "three_quarter_right") return "right";
+  if (cameraView === "three_quarter_left") return "left";
+  if (cameraView === "three_quarter_turn") {
+    return isAntagonistAlignedRole(role) ? "left" : "right";
+  }
+  return null;
+}
+
+export function formatCameraViewShortLabel(
+  cameraView: LookCameraView,
+  role?: CharacterRole | null,
+): string {
+  if (cameraView === "three_quarter_turn") {
+    return isAntagonistAlignedRole(role) ? "3/4 Left (Antag)" : "3/4 Right (Hero)";
+  }
+  return LOOK_CAMERA_VIEW_META[cameraView]?.shortLabel ?? "3/4 Hero";
+}
+
 export const LOOK_CAMERA_VIEW_META: Record<
   LookCameraView,
   { label: string; shortLabel: string; promptCue: string }
 > = {
+  three_quarter_turn: {
+    label: "Hero 3/4 Overview (Auto: Right=Hero / Left=Antag)",
+    shortLabel: "3/4 Hero",
+    promptCue:
+      "Confident subtle 3/4 hero character-design overview (~18–25 degree torso angle showing silhouette depth, relaxed natural weight shift with one boot planted slightly ahead, head and eyes turned naturally toward the camera)",
+  },
+  three_quarter_right: {
+    label: "Hero 3/4 — Right-Biased",
+    shortLabel: "3/4 Right",
+    promptCue:
+      "Confident subtle RIGHT-BIASED 3/4 hero character-design overview: torso and shoulders angled ~18–25 degrees toward the VIEWER'S RIGHT (character's left side angled slightly forward showing natural silhouette depth, weight settled naturally with one boot slightly forward toward viewer's right, head and gaze turned cleanly toward the camera)",
+  },
+  three_quarter_left: {
+    label: "Hero 3/4 — Left-Biased",
+    shortLabel: "3/4 Left",
+    promptCue:
+      "Commanding subtle LEFT-BIASED 3/4 hero character-design overview: torso and shoulders angled ~18–25 degrees toward the VIEWER'S LEFT (character's right side angled slightly forward showing natural silhouette depth, weight settled naturally with one boot slightly forward toward viewer's left, head and gaze turned sharply toward the camera)",
+  },
   front: {
-    label: "Front View",
+    label: "Front View (Strict Orthographic)",
     shortLabel: "Front",
     promptCue:
       "STRICT straight-on symmetrical eye-level FRONT view: face, chest, both shoulders (level and parallel to the camera), hips, knees, and BOTH feet pointing directly forward toward the camera — NOT a 3/4 turn, NOT angled 45 degrees",
-  },
-  three_quarter_turn: {
-    label: "3/4 Angle",
-    shortLabel: "3/4 Turn",
-    promptCue: "Natural 3/4 turn angle showing depth of face and silhouette",
   },
   side_left: {
     label: "Left Side Profile (90°)",
@@ -526,7 +566,7 @@ export function createEmptyLookSpec(): CharacterLookSpec {
     distinctiveDetails: "",
     artStyle: "cinematic_portrait",
     framing: "full_body",
-    cameraView: "front",
+    cameraView: "three_quarter_turn",
     pose: "natural",
     backgroundMode: "no_background",
     lightingMood: "",
@@ -579,7 +619,11 @@ function buildSpatialOrientationGuide(texts: string[], cameraView: LookCameraVie
   }
 
   const isBack = cameraView === "back";
-  const isFrontFacing = cameraView === "front" || cameraView === "three_quarter_turn";
+  const isFrontFacing =
+    cameraView === "front" ||
+    cameraView === "three_quarter_turn" ||
+    cameraView === "three_quarter_right" ||
+    cameraView === "three_quarter_left";
   const hasPossessiveRight = /\b(her|his|their|character(?:'s)?)\s+right\b/i.test(combined);
   const hasPossessiveLeft = /\b(her|his|their|character(?:'s)?)\s+left\b/i.test(combined);
 
@@ -670,7 +714,15 @@ export function buildCharacterLookPrompt(params: {
   } = params;
   const styleMeta = LOOK_ART_STYLE_META[spec.artStyle] ?? LOOK_ART_STYLE_META.cinematic_portrait;
   const framingMeta = LOOK_FRAMING_META[spec.framing ?? "full_body"] ?? LOOK_FRAMING_META.full_body;
-  const viewMeta = LOOK_CAMERA_VIEW_META[spec.cameraView ?? "front"] ?? LOOK_CAMERA_VIEW_META.front;
+  const rawCameraView = spec.cameraView ?? "three_quarter_turn";
+  const resolvedCameraView: LookCameraView =
+    rawCameraView === "three_quarter_turn"
+      ? isAntagonistAlignedRole(character.role)
+        ? "three_quarter_left"
+        : "three_quarter_right"
+      : rawCameraView;
+  const viewMeta =
+    LOOK_CAMERA_VIEW_META[resolvedCameraView] ?? LOOK_CAMERA_VIEW_META.three_quarter_right;
   const poseMeta = LOOK_POSE_META[spec.pose ?? "natural"] ?? LOOK_POSE_META.natural;
   const bgMeta =
     LOOK_BACKGROUND_META[spec.backgroundMode ?? "no_background"] ??
@@ -715,9 +767,9 @@ export function buildCharacterLookPrompt(params: {
   const isCastRestyle = Boolean(castStyleAnchor?.isRestyle && baseVersionLabel);
 
   const visualStyleLine = isCastRestyle
-    ? `PRIMARY VISUAL STYLE — CAST STYLE TRANSFER TO MATCH [${castAnchorName}]:\nCOMPLETELY REPAINT the character from [${baseVersionLabel}] into the EXACT artistic rendering pipeline, realism-vs-stylization level, facial/eye stylization, brushwork texture, line/edge crispness, skin shading finish, and studio lighting rig of the attached CAST STYLE ANCHOR [${castAnchorName}].${
+    ? `PRIMARY VISUAL STYLE — CAST STYLE TRANSFER TO MATCH [${castAnchorName}]:\nCOMPLETELY REPAINT the character from [${baseVersionLabel}] into the EXACT artistic rendering pipeline, 3D/material shader fidelity, surface micro-texture density, realism-vs-stylization level, brushwork/line finish, skin subsurface shading, and studio lighting rig of the attached CAST STYLE ANCHOR [${castAnchorName}].${
         castAnchorNotes ? `\nCast Anchor Rendering DNA: ${castAnchorNotes}` : ""
-      }${customStyleNotes ? `\nWorld Visual Direction: ${customStyleNotes}` : ""}\nCRITICAL ANTI-DRIFT RULE: Do NOT keep the old rendering medium or photographic/painterly discrepancy from [${baseVersionLabel}] — the finished render MUST look like it was created by the EXACT same art director, studio, and rendering shader as [${castAnchorName}] so both characters can stand side by side in the same frame seamlessly.`
+      }${customStyleNotes ? `\nWorld Visual Direction: ${customStyleNotes}` : ""}\nCRITICAL CROSS-AGE & ANTI-DRIFT RULE: Do NOT keep the old rendering medium or painterly/flat discrepancy from [${baseVersionLabel}]. Even if this character is a CHILD, TEEN, ELDER, DIFFERENT GENDER, or CREATURE than [${castAnchorName}], apply the EXACT SAME surface shader, micro-woven fabric texture, leather grain, realistic skin lighting, shadow contrast, and studio rim-light rig as [${castAnchorName}] — NEVER soften or cartoonify a child/teen into 2D storybook illustration if [${castAnchorName}] is high-detail cinematic 3D/photoreal CGI!`
     : baseVersionLabel
       ? `Visual Style: STRICTLY PRESERVE THE EXACT ARTISTIC RENDERING STYLE, MEDIUM, SHADING, LIGHTING, BRUSHWORK, AND SURFACE TEXTURE OF ATTACHED BASE IMAGE [${baseVersionLabel}]${
           castAnchorNotes
@@ -727,13 +779,12 @@ export function buildCharacterLookPrompt(params: {
               : ""
         } — do NOT convert to a different art style, do NOT flatten painterly/3D shading into 2D outlines, and do NOT change the rendering medium.${isModelingSheet ? " Keep proportions anatomically consistent, evenly lit, and clean for 3D modeling reference." : ""}`
       : hasCastStyleAnchor
-        ? `PRIMARY VISUAL STYLE — STRICT CAST VISUAL CONSISTENCY LOCK TO [${castAnchorName}]:\nMatch the EXACT artistic rendering pipeline of the attached CAST STYLE ANCHOR [${castAnchorName}] so this new character looks like another cast member from the EXACT SAME animated series, film, or game production:${
+        ? `PRIMARY VISUAL STYLE — STRICT CAST VISUAL CONSISTENCY LOCK TO [${castAnchorName}]:\nMatch the EXACT artistic rendering pipeline, material shader engine, and studio photography/CGI finish of the attached CAST STYLE ANCHOR [${castAnchorName}] so this character looks like another cast member from the EXACT SAME AAA game, film, or animated production:${
             castAnchorNotes ? `\n- Cast Anchor Rendering DNA: ${castAnchorNotes}` : ""
           }${customStyleNotes ? `\n- World Palette & Direction: ${customStyleNotes}` : ""}
-- REALISM CALIBRATION LOCK: Match the EXACT realism-vs-stylization degree of [${castAnchorName}]. If [${castAnchorName}] is stylized painterly CGI or illustrated, DO NOT render a photorealistic live-action human; if [${castAnchorName}] is photorealistic, DO NOT render a cartoon or flat painting.
-- FACIAL & PROPORTION LOCK: Match [${castAnchorName}]'s exact facial stylization (eye-to-face ratio, brow/nose/lip geometry, jawline planes, dark eye definition) and head-to-body figure scale.
-- SHADING & STUDIO LIGHTING LOCK: Match [${castAnchorName}]'s exact skin/fabric brushwork, edge crispness, key-light softness, shadow warmth/coolness, and subtle studio rim separation. Do NOT add dramatic colored floor/boot neons, harsh theatrical spotlights, or windblown hair unless explicitly requested below.
-- STRICT IDENTITY SEPARATION: Depict a 100% DIFFERENT person/character matching the new specs below — NEVER copy [${castAnchorName}]'s face likeness, hair color/style, age, gender, skin tone, build, or outfit.${isModelingSheet ? " Keep proportions anatomically consistent, evenly lit, and clean for 3D modeling reference." : ""}`
+- CROSS-AGE & DEMOGRAPHIC SHADER PARITY LOCK (CRITICAL FOR CHILDREN, TEENS, ELDERS & CREATURES): Even if this character is a CHILD, TEEN, ELDER, DIFFERENT GENDER, or CREATURE than [${castAnchorName}], you MUST render them in the EXACT SAME rendering engine, texture fidelity (fabric weave, worn leather grain, skin pores/subsurface scattering, hair strand detail), shadow depth, key-light warmth, and subtle cool studio rim-light rig as [${castAnchorName}]. NEVER soften, simplify, or downgrade a child or teen into painterly 2D storybook illustration when [${castAnchorName}] is cinematic 3D/photoreal CGI — and NEVER turn an adult into live-action photography when [${castAnchorName}] is illustrated!
+- LIGHTING & STUDIO RIG LOCK: Match [${castAnchorName}]'s exact key-light angle, shadow contrast, color temperature, and subtle edge separation against the dark studio backdrop.
+- STRICT IDENTITY & FACIAL DIVERSITY SEPARATION (NO CLONE FACES): Depict a 100% DIFFERENT, visually distinct individual matching the new character specs below — generate a genuinely different facial bone structure (distinct eye shape, nose bridge, jawline, cheekbones, brow, lips, age, hair, build, and outfit) rather than cloning [${castAnchorName}]'s face! Copy ONLY [${castAnchorName}]'s rendering shader, texture density, and studio lighting rig.${isModelingSheet ? " Keep proportions anatomically consistent, evenly lit, and clean for 3D modeling reference." : ""}`
         : isBlendedCustomStyle
           ? `PRIMARY VISUAL STYLE — BLENDED STYLE (${styleMeta.label} + CUSTOM REFERENCE${customStyleReference?.name ? ` "${customStyleReference.name}"` : ""}):\nHarmoniously fuse BOTH artistic directions into one cohesive rendering medium:\n1. BASE PRESET STYLE (${styleMeta.label}): ${styleMeta.promptCue}\n2. CUSTOM STYLE REFERENCE INFLUENCE${customStyleReference?.name ? ` ("${customStyleReference.name}")` : ""}: ${
               customStyleNotes ||
@@ -758,7 +809,7 @@ export function buildCharacterLookPrompt(params: {
 
   if (isCastRestyle && baseVersionLabel) {
     lines.push(
-      `CAST-CONSISTENT RESTYLE OF [${baseVersionLabel}] INTO [${castAnchorName}]'S EXACT STYLE:\n- PRESERVE CHARACTER DESIGN FROM [${baseVersionLabel}]: Keep this character's exact identity, face structure/age, hair color & hairstyle, body build, and wardrobe/gear details from [${baseVersionLabel}].\n- REPLACE ARTISTIC RENDERING STYLE TO MATCH [${castAnchorName}]: Re-render every pixel in [${castAnchorName}]'s exact artistic medium, realism-vs-stylization calibration, facial/eye stylization, painted brushwork, edge crispness, and clean neutral studio lighting rig.\n- STUDIO CLEANUP: Keep a clean, calm straight-on studio sheet matching [${castAnchorName}]'s camera distance and neutral lighting (no harsh theatrical spotlights, no glowing cyan/neon floor light on boots, no dramatic windblown hair unless explicitly part of the character's design).${
+      `CAST-CONSISTENT RESTYLE OF [${baseVersionLabel}] INTO [${castAnchorName}]'S EXACT SHADER & RENDERING STYLE:\n- PRESERVE CHARACTER DESIGN FROM [${baseVersionLabel}]: Keep this character's exact identity, age (do NOT age them up or down), unique facial features/birthmarks/scars, hair color & hairstyle, body build, and wardrobe/gear details from [${baseVersionLabel}].\n- REPLACE ARTISTIC RENDERING PIPELINE TO MATCH [${castAnchorName}]: Re-render every surface in [${castAnchorName}]'s exact 3D/CGI/illustrated shader engine, fabric micro-weave, leather grain, skin subsurface scattering, shadow depth, and studio lighting rig — even if this character is a child/teen/elder, match [${castAnchorName}]'s EXACT texture realism and lighting without softening or cartoonifying them!${
         editInstruction?.trim() ? `\n- ADDITIONAL REQUESTED TWEAK: ${editInstruction.trim()}` : ""
       }`,
     );

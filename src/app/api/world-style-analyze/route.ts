@@ -103,20 +103,19 @@ export async function POST(request: Request) {
       ].join("\n")
     : isCastAnchor
       ? [
-          "You are a lead character art director calibrating a strict, repeatable RENDERING PIPELINE SPEC from an approved Cast Style Anchor character render so every other character in this story looks like they belong to the EXACT same show, film, or game.",
+          "You are a lead character art director calibrating a strict, repeatable RENDERING SHADER & PIPELINE SPEC from an approved Cast Style Anchor character render so EVERY other character in this story — including children, teens, adults, elders, and creatures — looks rendered by the EXACT same engine, lighting rig, and production studio.",
           "",
-          "CRITICAL ANTI-DRIFT RULES:",
-          "- Pin down the EXACT realism-vs-stylization calibration with explicit exclusions! Example: 'Stylized 2.5D hand-painted CGI (Arcane / prestige animated series look) — NOT live-action photography, NOT photorealistic film still, NOT flat 2D cel-shaded anime.'",
-          "- Specify the exact FACIAL & PROPORTION STYLIZATION: eye size/dark-lash emphasis, sculpted nose/lip planes, jawline shading, head-to-body ratio, and how skin is rendered (smooth painterly planes vs crisp ink lines vs natural pores).",
-          "- Specify the exact MATERIAL & SHADING FINISH: brushwork visibility on skin/fabric/leather, specular sheen vs matte finish, and edge crispness.",
-          "- Specify the exact STUDIO LIGHTING RIG: key-light softness, shadow warmth/coolness, and rim-light subtlety/color.",
-          "- NEVER mention this specific character's gender, age, hair color, skin tone, clothing, weapons, or body build — we are applying this exact rendering pipeline to completely different characters.",
+          "CRITICAL ANTI-DRIFT & CROSS-AGE PARITY RULES:",
+          "- Pin down the EXACT rendering engine & realism-vs-stylization calibration with explicit exclusions! Example: 'High-detail AAA Unreal-Engine / cinematic 3D CGI character render with realistic human proportions, micro-woven fabric shaders, leather grain, and subsurface skin shading — NOT 2D digital illustration, NOT painterly storybook art, NOT flat cel-shaded cartoon.'",
+          "- Explicitly specify MATERIAL & SURFACE SHADER DENSITY: how fabric weaves, leather wear, metal sheen, hair strands, and skin shading/pores look — and explicitly state this exact shader fidelity applies identically to children, teens, elders, and adults without softening into 2D illustration.",
+          "- Explicitly specify the exact STUDIO LIGHTING RIG: key-light warmth/direction, shadow contrast depth, and rim-light color/intensity (e.g. warm directional overhead-front key light paired with subtle cool slate-teal rim separation on dark navy studio backdrop).",
+          "- NEVER mention this specific character's gender, age, facial likeness, hair color, skin tone, clothing, weapons, or body build — we are applying this exact rendering pipeline to completely different individuals.",
           "",
           "Respond ONLY with valid JSON matching this exact shape:",
           "{",
-          '  "suggestedName": "Short 2-4 word rendering style name (e.g. Arcane Painterly 2.5D, Stylized Hand-Painted CGI, Graphic Ink & Wash)",',
-          '  "styleDescription": "3-4 concrete, anti-drift art-direction sentences locking the exact realism level (with explicit NOT exclusions), facial/eye stylization, skin & material brushwork, and studio lighting rig so every cast member looks drawn by the same studio pipeline.",',
-          '  "keyTraits": ["4-6 concrete tags, e.g. Stylized 2.5D painted CGI, NOT live-action photo, Sculpted painterly skin planes, Crisp dark-rimmed eyes, Subtle cool studio rim light"]',
+          '  "suggestedName": "Short 2-4 word rendering style name (e.g. AAA Cinematic 3D CGI, Arcane Painterly 2.5D, Graphic Ink & Wash)",',
+          '  "styleDescription": "3-4 concrete, anti-drift art-direction sentences locking the exact rendering engine & realism level (with explicit NOT exclusions), material/fabric/skin shader fidelity across ALL ages (including children without cartoonifying), and the exact studio key/rim lighting rig.",',
+          '  "keyTraits": ["4-6 concrete tags, e.g. AAA cinematic 3D CGI, NOT 2D storybook painting, Subsurface skin & fabric weave, Warm key + subtle cool rim light, Identical shader across all ages"]',
           "}",
         ].join("\n")
       : [

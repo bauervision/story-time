@@ -135,8 +135,16 @@ const lookRequestSchema = z.object({
       .default("cinematic_portrait"),
     framing: z.enum(["full_body", "three_quarter", "bust_portrait"]).default("full_body"),
     cameraView: z
-      .enum(["front", "three_quarter_turn", "side_left", "side_right", "back"])
-      .default("front"),
+      .enum([
+        "three_quarter_turn",
+        "three_quarter_right",
+        "three_quarter_left",
+        "front",
+        "side_left",
+        "side_right",
+        "back",
+      ])
+      .default("three_quarter_turn"),
     pose: z.enum(["natural", "t_pose", "a_pose", "action"]).default("natural"),
     backgroundMode: z
       .enum(["world_scene", "studio_neutral", "no_background"])
@@ -377,8 +385,8 @@ export async function POST(request: Request) {
       const anchorName = castStyleAnchor.name?.trim() || "Cast Style Anchor";
       parts.push({
         text: castStyleAnchor.isRestyle
-          ? `CAST STYLE ANCHOR IMAGE ["${anchorName}"] — TARGET RENDERING STYLE ONLY: Match THIS image's EXACT artistic rendering medium, realism-vs-stylization level, facial/eye stylization, brushwork, skin shading, edge crispness, and studio lighting rig when repainting the character from the Base Reference Image below.${castStyleAnchor.notes?.trim() ? ` Rendering DNA: ${castStyleAnchor.notes.trim()}` : ""} DO NOT copy this anchor character's face likeness, hair, gender, age, or clothes — transfer ONLY the artistic rendering pipeline and studio lighting.`
-          : `CAST STYLE ANCHOR IMAGE ["${anchorName}"] — REQUIRED CAST-WIDE ARTISTIC STYLE & STUDIO PIPELINE: This approved character from the same story defines the EXACT rendering medium, realism-vs-stylization level, facial proportion stylization (eye size, nose/lip geometry, jawline shading), skin & fabric brushwork, edge crispness, figure scale, and neutral studio lighting rig that EVERY character in this cast must share.${castStyleAnchor.notes?.trim() ? ` Rendering DNA: ${castStyleAnchor.notes.trim()}` : ""} CRITICAL: Depict a COMPLETELY DIFFERENT person matching the new character specs below — NEVER copy this anchor character's face likeness, hair color/style, age, gender, build, or outfit.`,
+          ? `CAST STYLE ANCHOR IMAGE ["${anchorName}"] — TARGET RENDERING SHADER & STUDIO LIGHTING ONLY: Match THIS image's EXACT rendering engine, surface material fidelity (fabric weave, leather grain, metal wear, skin subsurface shading), realism-vs-stylization level, shadow contrast, and studio key/rim lighting rig when repainting the character from the Base Reference Image below — apply IDENTICAL texture fidelity even if the target character is a child, teen, elder, or different gender (NEVER soften a child into 2D illustration if this anchor is cinematic 3D/photoreal CGI!).${castStyleAnchor.notes?.trim() ? ` Rendering DNA: ${castStyleAnchor.notes.trim()}` : ""} DO NOT copy this anchor character's face likeness, cheekbones, age, hair, or clothes — transfer ONLY the rendering shader and lighting rig.`
+          : `CAST STYLE ANCHOR IMAGE ["${anchorName}"] — REQUIRED CAST-WIDE RENDERING SHADER & STUDIO LIGHTING PIPELINE: This approved character from the same story defines the EXACT rendering medium, surface micro-texture density (fabric weave, leather grain, hair strands, skin shading/subsurface scattering), realism-vs-stylization calibration, figure scale, and studio key/rim lighting rig that EVERY cast member must share — INCLUDING children, teens, elders, and other genders (NEVER downgrade or cartoonify a child/teen into 2D painted illustration if this anchor is cinematic 3D/photoreal CGI!).${castStyleAnchor.notes?.trim() ? ` Rendering DNA: ${castStyleAnchor.notes.trim()}` : ""} CRITICAL ANTI-CLONE RULE: Depict a 100% DIFFERENT, visually distinct individual with their own unique facial bone structure, nose, jaw, eyes, hair, age, build, and outfit — NEVER clone this anchor character's face likeness!`,
       });
       parts.push({
         inlineData: {
